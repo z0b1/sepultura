@@ -1,6 +1,7 @@
-[gd_resource type="Resource" script_class="LevelData" load_steps=2 format=3]
+[gd_resource type="Resource" script_class="LevelData" load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://Script/LevelData.gd" id="1_ld"]
+[ext_resource type="Texture2D" path="res://Assets/Images/Entities/jaja.png" id="2_item"]
 
 [resource]
 script = ExtResource("1_ld")
@@ -12,8 +13,9 @@ shopper_speed = 55.0
 aggro_range = 190.0
 chaser_ratio = 0.1
 throw_item_name = "jaja"
-throw_item_color = Color(1, 0.97, 0.88, 1)
-throw_item_scale = 1.4
+throw_item_texture = ExtResource("2_item")
+throw_item_color = Color(1, 1, 1, 1)
+throw_item_scale = 0.26
 throw_damage = 4
 throw_interval = 3.0
 throw_speed = 175.0

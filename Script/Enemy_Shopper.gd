@@ -23,6 +23,8 @@ const ANGRY_LINES := [
 @export var melee_cooldown: float = 1.4
 @export var throw_range: float = 420.0
 @export var score_value: int = 100
+# Each shopper picks one of these at random. Add more enemy sprites here (or in the Inspector).
+@export var looks: Array[Texture2D] = [preload("res://Assets/Images/Enemies/minion.png")]
 
 @onready var sprite: Sprite2D = $Sprite
 
@@ -48,8 +50,9 @@ var _mood_text := ""
 
 func _ready() -> void:
 	add_to_group("enemies")
-	# give every shopper a slightly different look until the real sprites arrive
-	sprite.modulate = Color.from_hsv(randf(), randf_range(0.25, 0.6), randf_range(0.8, 1.0))
+	if not looks.is_empty():
+		sprite.texture = looks.pick_random()
+	sprite.flip_h = randf() < 0.5
 	_throw_cd = randf_range(0.5, 1.5)
 
 
@@ -126,11 +129,11 @@ func _draw() -> void:
 		return
 	if current_hp < max_hp:
 		var w := 26.0
-		draw_rect(Rect2(-w / 2.0, -26.0, w, 4.0), Color(0, 0, 0, 0.7))
-		draw_rect(Rect2(-w / 2.0, -26.0, w * float(current_hp) / max_hp, 4.0), Color(0.9, 0.2, 0.2))
+		draw_rect(Rect2(-w / 2.0, -44.0, w, 4.0), Color(0, 0, 0, 0.7))
+		draw_rect(Rect2(-w / 2.0, -44.0, w * float(current_hp) / max_hp, 4.0), Color(0.9, 0.2, 0.2))
 	if state != State.QUEUED:
 		var font := ThemeDB.fallback_font
-		draw_string(font, Vector2(-4, -30), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 0.2, 0.2))
+		draw_string(font, Vector2(-4, -48), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 0.2, 0.2))
 
 
 func get_angry() -> void:
@@ -207,4 +210,4 @@ func _die() -> void:
 
 func _say(text: String) -> void:
 	if game_node_reference and game_node_reference.has_method("spawn_floating_text"):
-		game_node_reference.spawn_floating_text(global_position + Vector2(0, -34), text, Color.WHITE)
+		game_node_reference.spawn_floating_text(global_position + Vector2(0, -56), text, Color.WHITE)

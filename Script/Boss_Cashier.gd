@@ -14,9 +14,11 @@ const YAP_LINES := [
 	"BLA BLA BLA", "...i onda ja njoj kažem...", "Red je red!",
 	"Kasa je ZATVORENA!", "Sledeći? NEMA sledećeg!",
 ]
-const PRODUCT_COLORS := [
-	Color(0.9, 0.85, 0.7), Color(1, 1, 1), Color(0.95, 0.75, 0.2),
-	Color(0.4, 0.7, 0.3), Color(0.85, 0.3, 0.3), Color(0.5, 0.6, 0.95),
+const PRODUCTS := [
+	preload("res://Assets/Images/Entities/hleb.png"),
+	preload("res://Assets/Images/Entities/jaja.png"),
+	preload("res://Assets/Images/Entities/mleko.png"),
+	preload("res://Assets/Images/Entities/patlidzan.png"),
 ]
 
 @export var item_scene: PackedScene = preload("res://Scenes/Projectile_ShopItem.tscn")
@@ -130,7 +132,7 @@ func _throw_fan() -> void:
 	for i in count:
 		var t := 0.0 if count == 1 else float(i) / (count - 1) - 0.5
 		var item := _spawn_item(base.rotated(deg_to_rad(t * fan_spread_deg)))
-		item.setup(null, PRODUCT_COLORS.pick_random(), 1.6)
+		item.setup(PRODUCTS.pick_random(), Color.WHITE, 0.26)
 
 
 func _throw_bla() -> void:

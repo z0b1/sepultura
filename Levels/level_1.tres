@@ -1,6 +1,7 @@
-[gd_resource type="Resource" script_class="LevelData" load_steps=2 format=3]
+[gd_resource type="Resource" script_class="LevelData" load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://Script/LevelData.gd" id="1_ld"]
+[ext_resource type="Texture2D" path="res://Assets/Images/Entities/hleb.png" id="2_item"]
 
 [resource]
 script = ExtResource("1_ld")
@@ -12,8 +13,9 @@ shopper_speed = 50.0
 aggro_range = 170.0
 chaser_ratio = 0.0
 throw_item_name = "hleb"
-throw_item_color = Color(0.85, 0.6, 0.3, 1)
-throw_item_scale = 1.8
+throw_item_texture = ExtResource("2_item")
+throw_item_color = Color(1, 1, 1, 1)
+throw_item_scale = 0.26
 throw_damage = 3
 throw_interval = 3.4
 throw_speed = 160.0

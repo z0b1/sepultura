@@ -1,19 +1,21 @@
-[gd_resource type="Resource" script_class="LevelData" load_steps=2 format=3]
+[gd_resource type="Resource" script_class="LevelData" load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://Script/LevelData.gd" id="1_ld"]
+[ext_resource type="Texture2D" path="res://Assets/Images/Entities/patlidzan.png" id="2_item"]
 
 [resource]
 script = ExtResource("1_ld")
-level_title = "Smrznuta piletina"
-intro_text = "Zamrzivači su otvoreni. Ovo će boleti."
+level_title = "Povrće napada"
+intro_text = "Patlidžani. Mnogo patlidžana."
 queue_length = 16
 shopper_hp = 28
 shopper_speed = 65.0
 aggro_range = 220.0
 chaser_ratio = 0.2
-throw_item_name = "smrznuta piletina"
-throw_item_color = Color(0.95, 0.85, 0.75, 1)
-throw_item_scale = 2.4
+throw_item_name = "patlidžan"
+throw_item_texture = ExtResource("2_item")
+throw_item_color = Color(1, 1, 1, 1)
+throw_item_scale = 0.26
 throw_damage = 7
 throw_interval = 2.6
 throw_speed = 195.0

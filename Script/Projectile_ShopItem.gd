@@ -29,6 +29,7 @@ func setup(texture: Texture2D, color: Color, item_scale: float) -> void:
 	if texture:
 		sprite.texture = texture
 		sprite.modulate = Color.WHITE
+		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	else:
 		sprite.modulate = color
 	sprite.scale = Vector2.ONE * item_scale
