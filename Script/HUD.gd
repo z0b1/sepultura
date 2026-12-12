@@ -1,0 +1,73 @@
+# HUD.gd
+# Shows HP, level, how many people are left in the queue, the boss bar, and messages.
+extends CanvasLayer
+
+@onready var health_bar: TextureProgressBar = $HealthBar
+@onready var level_label: Label = $LevelLabel
+@onready var queue_label: Label = $QueueLabel
+@onready var item_label: Label = $ItemLabel
+@onready var boss_box: Control = $BossBox
+@onready var boss_bar: ProgressBar = $BossBox/BossBar
+@onready var message_label: Label = $MessageLabel
+@onready var complete_panel: Control = $CompletePanel
+@onready var complete_title: Label = $CompletePanel/VBox/Title
+@onready var complete_hint: Label = $CompletePanel/VBox/Hint
+@onready var complete_unlock: Label = $CompletePanel/VBox/Unlock
+@onready var status_label: Label = $StatusLabel
+
+
+func _ready() -> void:
+	boss_box.hide()
+	complete_panel.hide()
+	message_label.modulate.a = 0.0
+
+
+func set_health(current: int, maximum: int) -> void:
+	health_bar.max_value = maximum
+	health_bar.value = current
+
+
+func set_level(index: int, count: int, title: String) -> void:
+	level_label.text = "Nivo %d/%d: %s" % [index, count, title]
+
+
+func set_queue_text(text: String) -> void:
+	queue_label.text = text
+
+
+func set_item_hint(item_name: String) -> void:
+	item_label.text = "Gađaju te: " + item_name if item_name != "" else ""
+
+
+func show_boss_bar(show_it: bool) -> void:
+	boss_box.visible = show_it
+
+
+func set_boss_health(current: int, maximum: int) -> void:
+	boss_bar.max_value = maximum
+	boss_bar.value = current
+
+
+func show_intro(text: String) -> void:
+	if text != "":
+		flash_message(text, 3.5)
+
+
+func flash_message(text: String, duration: float = 2.5) -> void:
+	message_label.text = text
+	var t := create_tween()
+	t.tween_property(message_label, "modulate:a", 1.0, 0.2)
+	t.tween_interval(duration)
+	t.tween_property(message_label, "modulate:a", 0.0, 0.5)
+
+
+func set_status(text: String) -> void:
+	status_label.text = text
+
+
+func show_level_complete(title: String, was_last: bool, unlock_text: String = "") -> void:
+	complete_title.text = title
+	complete_unlock.text = unlock_text
+	complete_unlock.visible = unlock_text != ""
+	complete_hint.text = "SPACE: kraj igre" if was_last else "SPACE: sledeći nivo"
+	complete_panel.show()

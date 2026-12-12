@@ -1,0 +1,26 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://Script/Cashier.gd" id="1_s"]
+[ext_resource type="Texture2D" path="res://Assets/Images/Enemies/Enemy_Shooter.png" id="2_t"]
+
+[node name="Cashier" type="Node2D"]
+script = ExtResource("1_s")
+
+[node name="Sprite" type="Sprite2D" parent="."]
+modulate = Color(1, 0.75, 0.85, 1)
+scale = Vector2(0.6, 0.6)
+texture = ExtResource("2_t")
+
+[node name="Bubble" type="Label" parent="."]
+z_index = 40
+offset_left = 26.0
+offset_top = -30.0
+offset_right = 300.0
+offset_bottom = -10.0
+theme_override_colors/font_color = Color(0.1, 0.1, 0.1, 1)
+theme_override_colors/font_outline_color = Color(1, 1, 1, 1)
+theme_override_constants/outline_size = 5
+theme_override_font_sizes/font_size = 11
+text = "...i onda ja njoj kažem..."
+horizontal_alignment = 0
+vertical_alignment = 1

@@ -1,0 +1,30 @@
+[gd_scene load_steps=5 format=3 uid="uid://duorx8htyia1h"]
+
+[ext_resource type="Script" uid="uid://vkeiaqci2tpx" path="res://Script/FX_Enemy_DeathExplosion.gd" id="1_6ygj1"]
+[ext_resource type="AudioStream" uid="uid://bpfjcd6woaypx" path="res://Assets/Audio/bullet_hit_#1-1769801799396.mp3" id="2_6ygj1"]
+
+[sub_resource type="Curve" id="Curve_yp4o6"]
+_data = [Vector2(0, 1), 0.0, 0.0, 0, 0, Vector2(0.145631, 0.47191), 0.0, 0.0, 0, 0, Vector2(0.34466, 0.179775), 0.0, 0.0, 0, 0, Vector2(0.563107, 0.0224719), 0.0, 0.0, 0, 0, Vector2(0.995146, 0), 0.0, 0.0, 0, 0]
+point_count = 5
+
+[sub_resource type="Gradient" id="Gradient_mbc3v"]
+colors = PackedColorArray(0.94902, 0.701961, 0, 1, 1, 0, 0, 0.85098)
+
+[node name="FX_Enemy_DeathExplosion" type="CPUParticles2D"]
+emitting = false
+amount = 150
+one_shot = true
+explosiveness = 1.0
+spread = 180.0
+initial_velocity_min = 200.0
+initial_velocity_max = 400.0
+scale_amount_min = 6.0
+scale_amount_max = 13.0
+scale_amount_curve = SubResource("Curve_yp4o6")
+color = Color(1, 0, 0, 1)
+color_ramp = SubResource("Gradient_mbc3v")
+script = ExtResource("1_6ygj1")
+
+[node name="Audio_ExplosionSound" type="AudioStreamPlayer2D" parent="."]
+stream = ExtResource("2_6ygj1")
+volume_db = -6.71

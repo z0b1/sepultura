@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://bxpcoejy41d6y"]
+
+[ext_resource type="PackedScene" uid="uid://batbs1ve3t05w" path="res://Scenes/Entity_AmmoPickup.tscn" id="1_umj80"]
+
+[node name="Rifle_AmmoPickup" instance=ExtResource("1_umj80")]
+ammo_amount = 25

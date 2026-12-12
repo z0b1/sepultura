@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="LevelData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Script/LevelData.gd" id="1_ld"]
+
+[resource]
+script = ExtResource("1_ld")
+level_title = "Akcija na jaja"
+intro_text = "Sad gađaju jajima. Pazi na glavu."
+queue_length = 9
+shopper_hp = 20
+shopper_speed = 55.0
+aggro_range = 190.0
+chaser_ratio = 0.1
+throw_item_name = "jaja"
+throw_item_color = Color(1, 0.97, 0.88, 1)
+throw_item_scale = 1.4
+throw_damage = 4
+throw_interval = 3.0
+throw_speed = 175.0
+reinforcement_interval = 9.0
+reinforcement_max = 2
+layout_id = 1

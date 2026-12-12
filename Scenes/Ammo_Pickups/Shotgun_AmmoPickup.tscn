@@ -1,0 +1,7 @@
+[gd_scene load_steps=2 format=3 uid="uid://ckdpjwwau75ks"]
+
+[ext_resource type="PackedScene" uid="uid://batbs1ve3t05w" path="res://Scenes/Entity_AmmoPickup.tscn" id="1_j8vqs"]
+
+[node name="Shotgun_AmmoPickup" instance=ExtResource("1_j8vqs")]
+ammo_amount = 8
+target_weapon_type_name = "SHOTGUN"

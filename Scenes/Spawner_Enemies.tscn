@@ -1,0 +1,14 @@
+[gd_scene load_steps=5 format=3 uid="uid://lvg4heboyvv8"]
+
+[ext_resource type="Script" uid="uid://yaximrmkmx5s" path="res://Script/Spawner_Enemies.gd" id="1_l80a8"]
+[ext_resource type="PackedScene" uid="uid://gfnq74yevrf2" path="res://Scenes/Enemy_Grunt.tscn" id="2_nga3l"]
+[ext_resource type="PackedScene" uid="uid://cwjg2s08dm3ka" path="res://Scenes/Enemy_Shooter.tscn" id="3_olxgw"]
+[ext_resource type="PackedScene" uid="uid://fvete8dhpgpw" path="res://Scenes/Enemy_Turret.tscn" id="4_nga3l"]
+
+[node name="Spawner_Enemies" type="Node2D"]
+script = ExtResource("1_l80a8")
+enemy_scenes = Array[PackedScene]([ExtResource("2_nga3l"), ExtResource("3_olxgw"), ExtResource("4_nga3l"), ExtResource("2_nga3l")])
+
+[node name="Timer_SpawnEnemy" type="Timer" parent="."]
+
+[connection signal="timeout" from="Timer_SpawnEnemy" to="." method="_on_Timer_Spawn_timeout"]

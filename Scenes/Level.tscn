@@ -1,0 +1,187 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://Script/Level.gd" id="1_lvl"]
+[ext_resource type="Script" path="res://Script/ShopMap.gd" id="2_map"]
+[ext_resource type="Script" path="res://Script/HUD.gd" id="3_hud"]
+[ext_resource type="Texture2D" uid="uid://cxhk0ew3rf3nu" path="res://Assets/Images/Bkg.png" id="4_bkg"]
+[ext_resource type="Texture2D" uid="uid://dctjtfdfr7cwe" path="res://Assets/Images/Healthbar.png" id="5_hp"]
+[ext_resource type="PackedScene" uid="uid://cp7nnyp0f8j2q" path="res://Scenes/PauseMenu.tscn" id="6_pause"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_boss"]
+bg_color = Color(0.85, 0.1, 0.1, 1)
+
+[node name="Level" type="Node2D" groups=["game_root"]]
+script = ExtResource("1_lvl")
+
+[node name="ShopMap" type="TileMapLayer" parent="."]
+script = ExtResource("2_map")
+
+[node name="Entities" type="Node2D" parent="."]
+y_sort_enabled = true
+
+[node name="HUD" type="CanvasLayer" parent="."]
+script = ExtResource("3_hud")
+
+[node name="HealthBar" type="TextureProgressBar" parent="HUD"]
+offset_left = 16.0
+offset_top = 16.0
+offset_right = 160.0
+offset_bottom = 40.0
+value = 100.0
+texture_under = ExtResource("4_bkg")
+texture_progress = ExtResource("5_hp")
+
+[node name="LevelLabel" type="Label" parent="HUD"]
+offset_left = 176.0
+offset_top = 14.0
+offset_right = 600.0
+offset_bottom = 40.0
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 5
+theme_override_font_sizes/font_size = 18
+text = "Nivo 1/5"
+
+[node name="QueueLabel" type="Label" parent="HUD"]
+offset_left = 16.0
+offset_top = 46.0
+offset_right = 400.0
+offset_bottom = 72.0
+theme_override_colors/font_color = Color(1, 0.85, 0.3, 1)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 5
+theme_override_font_sizes/font_size = 18
+text = "U redu: 0"
+
+[node name="ItemLabel" type="Label" parent="HUD"]
+offset_left = 16.0
+offset_top = 72.0
+offset_right = 400.0
+offset_bottom = 94.0
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 4
+theme_override_font_sizes/font_size = 14
+text = "Gađaju te: hleb"
+
+[node name="ControlsLabel" type="Label" parent="HUD"]
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 16.0
+offset_top = -34.0
+offset_right = 700.0
+offset_bottom = -10.0
+grow_vertical = 0
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 4
+theme_override_font_sizes/font_size = 14
+text = "WASD: kretanje   SPACE: nišan -> SPACE: snaga -> SPACE: baci   E / Shift / Q: sposobnosti   ESC: pauza"
+
+[node name="StatusLabel" type="Label" parent="HUD"]
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 16.0
+offset_top = -60.0
+offset_right = 1100.0
+offset_bottom = -36.0
+grow_vertical = 0
+theme_override_colors/font_color = Color(0.7, 1, 0.5, 1)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 5
+theme_override_font_sizes/font_size = 16
+
+[node name="BossBox" type="VBoxContainer" parent="HUD"]
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -250.0
+offset_top = 14.0
+offset_right = 250.0
+offset_bottom = 60.0
+grow_horizontal = 2
+
+[node name="BossName" type="Label" parent="HUD/BossBox"]
+layout_mode = 2
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 5
+theme_override_font_sizes/font_size = 16
+text = "KASIRKA - Kraljica Brbljanja"
+horizontal_alignment = 1
+
+[node name="BossBar" type="ProgressBar" parent="HUD/BossBox"]
+custom_minimum_size = Vector2(0, 16)
+layout_mode = 2
+theme_override_styles/fill = SubResource("StyleBoxFlat_boss")
+value = 100.0
+show_percentage = false
+
+[node name="MessageLabel" type="Label" parent="HUD"]
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -400.0
+offset_top = 110.0
+offset_right = 400.0
+offset_bottom = 180.0
+grow_horizontal = 2
+theme_override_colors/font_color = Color(1, 0.95, 0.6, 1)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 8
+theme_override_font_sizes/font_size = 28
+horizontal_alignment = 1
+vertical_alignment = 1
+autowrap_mode = 3
+
+[node name="CompletePanel" type="ColorRect" parent="HUD"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0, 0, 0, 0.6)
+
+[node name="VBox" type="VBoxContainer" parent="HUD/CompletePanel"]
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -300.0
+offset_top = -110.0
+offset_right = 300.0
+offset_bottom = 110.0
+grow_horizontal = 2
+grow_vertical = 2
+alignment = 1
+
+[node name="Title" type="Label" parent="HUD/CompletePanel/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.85, 0.2, 1)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 10
+theme_override_font_sizes/font_size = 54
+text = "Kupio si pivo!"
+horizontal_alignment = 1
+
+[node name="Unlock" type="Label" parent="HUD/CompletePanel/VBox"]
+visible = false
+layout_mode = 2
+theme_override_colors/font_color = Color(0.6, 1, 0.4, 1)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 6
+theme_override_font_sizes/font_size = 22
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="Hint" type="Label" parent="HUD/CompletePanel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "SPACE: sledeći nivo"
+horizontal_alignment = 1
+
+[node name="Layer_PauseMenu" type="CanvasLayer" parent="."]
+process_mode = 3
+layer = 20
+
+[node name="PauseMenu" parent="Layer_PauseMenu" instance=ExtResource("6_pause")]

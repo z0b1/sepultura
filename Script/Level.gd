@@ -1,0 +1,305 @@
+# Level.gd
+# Runs one level (it replaces the kit's Game.gd). It reads its settings from GameState.get_level_data().
+# Goal for levels 1-4: knock out everyone in the queue, then walk up to the till to buy your beer.
+# Level 5: beat the cashier.
+extends Node2D
+
+const PLAYER_SCENE := preload("res://Scenes/Player_Drunk.tscn")
+const SHOPPER_SCENE := preload("res://Scenes/Enemy_Shopper.tscn")
+const CASHIER_SCENE := preload("res://Scenes/Cashier.tscn")
+const BOSS_SCENE := preload("res://Scenes/Boss_Cashier.tscn")
+const GAME_OVER_SCENE := preload("res://Scenes/GameOverScreen.tscn")
+const PICKUP_SCENE := preload("res://Scenes/Pickup.tscn")
+const PickupScript := preload("res://Script/Pickup.gd")
+
+@export_range(0.0, 1.0) var drop_chance: float = 0.35
+
+@onready var map: ShopMap = $ShopMap
+@onready var entities: Node2D = $Entities
+@onready var hud = $HUD
+@onready var pause_menu = $Layer_PauseMenu/PauseMenu
+
+var data: LevelData
+var player: CharacterBody2D
+var cashier: Node2D
+var boss: CharacterBody2D
+var checkout_area: Area2D
+
+var queue_members: Array = []   # shoppers still standing in line, ordered from the till
+var total_to_defeat := 0
+var defeated_count := 0
+var reinforcements_spawned := 0
+var score := 0
+var queue_cleared := false
+var level_done := false
+var awaiting_continue := false
+var _reinforce_timer: Timer
+
+
+func _ready() -> void:
+	add_to_group("game_root")
+	data = GameState.get_level_data()
+	GameState.music.play_level(GameState.current_level)
+	map.build(data.layout_id)
+
+	# player
+	player = PLAYER_SCENE.instantiate()
+	player.global_position = map.player_start
+	entities.add_child(player)
+	player.set_camera_limits(map.map_rect)
+	player.health_changed.connect(hud.set_health)
+	player.died.connect(_on_player_died)
+	hud.set_health(player.current_hp, player.max_hp)
+
+	# cashier / boss
+	if data.is_boss:
+		boss = BOSS_SCENE.instantiate()
+		boss.max_hp = data.boss_hp
+		boss.global_position = map.cashier_pos
+		entities.add_child(boss)
+		boss.set_target(player)
+		boss.set_game_node_reference(self)
+		boss.health_changed.connect(hud.set_boss_health)
+		boss.defeated.connect(_on_boss_defeated)
+		boss.request_shopper.connect(_spawn_reinforcement)
+		hud.show_boss_bar(true)
+		get_tree().create_timer(2.5).timeout.connect(boss.start_fight)
+	else:
+		cashier = CASHIER_SCENE.instantiate()
+		cashier.global_position = map.cashier_pos
+		entities.add_child(cashier)
+
+	# the queue
+	var count := mini(data.queue_length, map.queue_slots.size())
+	var chasers := roundi(count * data.chaser_ratio)
+	var chaser_indices := range(count)
+	chaser_indices.shuffle()
+	chaser_indices = chaser_indices.slice(0, chasers)
+	for i in count:
+		var s := _make_shopper(i in chaser_indices)
+		s.global_position = map.queue_slots[i]
+		queue_members.append(s)
+	_reassign_slots()
+
+	total_to_defeat = count + data.reinforcement_max
+	if data.reinforcement_interval > 0.0 and data.reinforcement_max > 0:
+		_reinforce_timer = Timer.new()
+		_reinforce_timer.wait_time = data.reinforcement_interval
+		_reinforce_timer.timeout.connect(_spawn_reinforcement)
+		add_child(_reinforce_timer)
+		_reinforce_timer.start()
+
+	_make_checkout_area()
+
+	hud.set_level(GameState.current_level, GameState.LEVEL_COUNT, data.level_title)
+	hud.set_item_hint(data.throw_item_name)
+	_update_queue_hud()
+	hud.show_intro(data.intro_text)
+
+
+# --- shoppers & queue ---
+func _make_shopper(chaser: bool) -> Node:
+	var s := SHOPPER_SCENE.instantiate()
+	s.setup(data, chaser)
+	s.set_target(player)
+	s.set_game_node_reference(self)
+	s.died.connect(_on_shopper_died)
+	s.left_queue.connect(_on_shopper_left_queue)
+	entities.add_child(s)
+	return s
+
+
+# Everyone moves up to fill the gaps: "red se pomera".
+func _reassign_slots() -> void:
+	for i in queue_members.size():
+		var s = queue_members[i]
+		if i < map.queue_slots.size():
+			s.set_slot(i, map.queue_slots[i])
+		elif s.has_method("get_angry"):
+			s.is_chaser = true
+			s.get_angry()
+
+
+func _on_shopper_left_queue(s) -> void:
+	queue_members.erase(s)
+	_reassign_slots()
+
+
+func _on_shopper_died(s) -> void:
+	if randf() < drop_chance:
+		spawn_pickup(s.global_position)
+	queue_members.erase(s)
+	_reassign_slots()
+	defeated_count += 1
+	_update_queue_hud()
+	if data.is_boss:
+		return
+	if defeated_count >= total_to_defeat:
+		_on_queue_cleared()
+	elif _alive_shoppers() == 0 and reinforcements_spawned < data.reinforcement_max:
+		_spawn_reinforcement() # don't make the player wait for the timer
+
+
+func _alive_shoppers() -> int:
+	var n := 0
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e.has_method("get_angry") and e.is_alive():
+			n += 1
+	return n
+
+
+# Someone cuts into the line (reinforcements). In the boss level the cashier calls them in.
+func _spawn_reinforcement() -> void:
+	if level_done or map.spawn_points.is_empty():
+		return
+	if not data.is_boss:
+		if reinforcements_spawned >= data.reinforcement_max:
+			if _reinforce_timer:
+				_reinforce_timer.stop()
+			return
+		reinforcements_spawned += 1
+	elif _alive_shoppers() >= 3:
+		return
+	var s := _make_shopper(data.is_boss) # in the boss fight they come straight for you
+	s.global_position = map.spawn_points.pick_random()
+	if not data.is_boss:
+		queue_members.append(s)
+		_reassign_slots()
+		spawn_floating_text(s.global_position + Vector2(0, -34), "Samo jedno pitanje!", Color(1, 0.8, 0.4))
+	_update_queue_hud()
+
+
+func alert_shoppers_near(pos: Vector2, radius: float) -> void:
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e.has_method("get_angry") and e.global_position.distance_to(pos) <= radius:
+			e.get_angry()
+
+
+func _update_queue_hud() -> void:
+	if data.is_boss:
+		hud.set_queue_text("Kasirka je poludela!")
+	else:
+		hud.set_queue_text("U redu: %d" % maxi(0, total_to_defeat - defeated_count))
+
+
+func spawn_pickup(pos: Vector2, kind: String = "") -> void:
+	var p := PICKUP_SCENE.instantiate()
+	p.kind = kind if kind != "" else PickupScript.random_kind()
+	p.global_position = pos
+	entities.add_child.call_deferred(p)
+
+
+func _process(_delta: float) -> void:
+	if is_instance_valid(player):
+		hud.set_status(player.get_status_text())
+
+
+# --- checkout ---
+func _make_checkout_area() -> void:
+	checkout_area = Area2D.new()
+	checkout_area.collision_layer = 0
+	checkout_area.collision_mask = 1 # player
+	checkout_area.monitoring = false
+	var shape := CollisionShape2D.new()
+	var rect := RectangleShape2D.new()
+	rect.size = Vector2(48, 40)
+	shape.shape = rect
+	checkout_area.add_child(shape)
+	checkout_area.global_position = map.queue_slots[0] if not map.queue_slots.is_empty() else map.cashier_pos + Vector2(0, 64)
+	checkout_area.body_entered.connect(_on_checkout_entered)
+	add_child(checkout_area)
+	checkout_area.visible = false
+	checkout_area.draw.connect(func():
+		checkout_area.draw_rect(Rect2(-24, -20, 48, 40), Color(0.3, 1, 0.3, 0.35))
+		checkout_area.draw_rect(Rect2(-24, -20, 48, 40), Color(0.3, 1, 0.3, 0.9), false, 2.0)
+	)
+
+
+func _on_queue_cleared() -> void:
+	if queue_cleared:
+		return
+	queue_cleared = true
+	if cashier:
+		cashier.call_next()
+	checkout_area.visible = true
+	checkout_area.queue_redraw()
+	checkout_area.set_deferred("monitoring", true)
+	hud.flash_message("RED JE PRAZAN! Idi na kasu!")
+
+
+func _on_checkout_entered(body: Node) -> void:
+	if body == player and queue_cleared and not level_done:
+		_complete_level("Kupio si pivo!")
+
+
+func _on_boss_defeated() -> void:
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e.has_method("get_angry") and e.is_alive():
+			e.take_damage(9999)
+	hud.show_boss_bar(false)
+	get_tree().create_timer(1.5).timeout.connect(func(): _complete_level("Konačno... PIVO!"))
+
+
+func _complete_level(text: String) -> void:
+	if level_done:
+		return
+	level_done = true
+	if _reinforce_timer:
+		_reinforce_timer.stop()
+	player.controls_enabled = false
+	player.cancel_throw()
+	for p in get_tree().get_nodes_in_group("enemy_projectiles"):
+		p.queue_free()
+	var unlock := GameState.ability_for_level(GameState.current_level)
+	var unlock_text := ""
+	if not unlock.is_empty():
+		var key_text: String = (" [" + unlock.key + "]") if unlock.key != "" else ""
+		unlock_text = "NOVA SPOSOBNOST: %s%s\n%s" % [unlock.name, key_text, unlock.desc]
+	hud.show_level_complete(text, GameState.is_last_level(), unlock_text)
+	get_tree().create_timer(0.6).timeout.connect(func(): awaiting_continue = true)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		if pause_menu.visible:
+			pause_menu.hide_pause_menu()
+		elif not get_tree().paused and not level_done:
+			pause_menu.show_pause_menu()
+	elif awaiting_continue and event.is_action_pressed("throw"):
+		awaiting_continue = false
+		GameState.next_level()
+
+
+# --- helpers used by shoppers/boss (same names as the kit's Game.gd where possible) ---
+func notify_enemy_destroyed(points: int) -> void:
+	score += points
+
+
+func spawn_floating_text(pos: Vector2, text: String, color: Color) -> void:
+	var label := Label.new()
+	label.text = text
+	label.modulate = color
+	label.add_theme_font_size_override("font_size", 12)
+	label.add_theme_constant_override("outline_size", 4)
+	label.add_theme_color_override("font_outline_color", Color.BLACK)
+	label.z_index = 50
+	add_child(label)
+	label.reset_size()
+	label.global_position = pos - Vector2(label.size.x / 2.0, 0)
+	var t := label.create_tween()
+	t.set_parallel(true)
+	t.tween_property(label, "global_position:y", label.global_position.y - 26.0, 1.0)
+	t.tween_property(label, "modulate:a", 0.0, 1.0).set_delay(0.4)
+	t.chain().tween_callback(label.queue_free)
+
+
+func _on_player_died() -> void:
+	if level_done:
+		return
+	level_done = true
+	if _reinforce_timer:
+		_reinforce_timer.stop()
+	get_tree().create_timer(0.8).timeout.connect(func():
+		add_child(GAME_OVER_SCENE.instantiate())
+		get_tree().paused = true
+	)
