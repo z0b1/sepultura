@@ -1,8 +1,8 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://bootwp0vd3lke"]
 
-[ext_resource type="Script" path="res://Script/MainMenu.gd" id="1_m"]
+[ext_resource type="Script" uid="uid://djpivfsyf2lsc" path="res://Script/MainMenu.gd" id="1_m"]
 
-[node name="Menu" type="Control"]
+[node name="Menu" type="Control" unique_id=823103317]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
@@ -10,9 +10,8 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_m")
-is_victory = false
 
-[node name="Background" type="ColorRect" parent="."]
+[node name="Background" type="ColorRect" parent="." unique_id=1063708753]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -21,7 +20,7 @@ grow_horizontal = 2
 grow_vertical = 2
 color = Color(0.09, 0.07, 0.08, 1)
 
-[node name="Center" type="CenterContainer" parent="."]
+[node name="Center" type="CenterContainer" parent="." unique_id=456485792]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -29,11 +28,11 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 
-[node name="VBox" type="VBoxContainer" parent="Center"]
+[node name="VBox" type="VBoxContainer" parent="Center" unique_id=1736142760]
 layout_mode = 2
 theme_override_constants/separation = 14
 
-[node name="Title" type="Label" parent="Center/VBox"]
+[node name="Title" type="Label" parent="Center/VBox" unique_id=1579074918]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.85, 0.1, 0.1, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
@@ -42,26 +41,32 @@ theme_override_font_sizes/font_size = 84
 text = "SEPULTURA"
 horizontal_alignment = 1
 
-[node name="Subtitle" type="Label" parent="Center/VBox"]
+[node name="Subtitle" type="Label" parent="Center/VBox" unique_id=894955569]
 custom_minimum_size = Vector2(640, 0)
 layout_mode = 2
 theme_override_font_sizes/font_size = 20
-text = "Maxi, petak uveče. Samo hoćeš jedno pivo.\nAli red je predugačak, a kasirka ne prestaje da priča...\n\nWASD - kretanje\nSPACE - nišan, SPACE - snaga, SPACE - baci limenku"
+text = "Maxi, petak uveče. Samo hoćeš jedno pivo.
+Ali red je predugačak, a kasirka ne prestaje da priča...
+
+WASD - kretanje
+Miš - nišan, levi klik (drži) - bacaj limenke
+Desni klik - mućkana limenka (eksplodira)
+SPACE / Shift - trk"
 horizontal_alignment = 1
 autowrap_mode = 3
 
-[node name="Spacer" type="Control" parent="Center/VBox"]
+[node name="Spacer" type="Control" parent="Center/VBox" unique_id=653159105]
 custom_minimum_size = Vector2(0, 20)
 layout_mode = 2
 
-[node name="StartButton" type="Button" parent="Center/VBox"]
+[node name="StartButton" type="Button" parent="Center/VBox" unique_id=1142501215]
 custom_minimum_size = Vector2(280, 0)
 layout_mode = 2
 size_flags_horizontal = 4
 theme_override_font_sizes/font_size = 28
 text = "Kreni"
 
-[node name="QuitButton" type="Button" parent="Center/VBox"]
+[node name="QuitButton" type="Button" parent="Center/VBox" unique_id=1457310673]
 custom_minimum_size = Vector2(280, 0)
 layout_mode = 2
 size_flags_horizontal = 4
@@ -70,4 +75,3 @@ text = "Izađi"
 
 [connection signal="pressed" from="Center/VBox/StartButton" to="." method="_on_start_button_pressed"]
 [connection signal="pressed" from="Center/VBox/QuitButton" to="." method="_on_quit_button_pressed"]
-

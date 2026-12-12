@@ -1,7 +1,7 @@
 # Pickup.gd
 # Items that drop from knocked-out shoppers.
 #   pivo      -> +25 HP
-#   sestopak  -> next 6 throws send 2 extra cans
+#   sestopak  -> next 30 throws send 2 extra cans
 #   kafa      -> faster movement for 7 s
 #   kesa      -> blocks the next 3 hits
 # Layer 8 (pickups), mask 1 (player).
@@ -67,10 +67,10 @@ func _on_body_entered(body: Node) -> void:
 			body.heal(25)
 			msg = "+25 HP"
 		"sestopak":
-			body.add_extra_cans(6)
+			body.add_extra_cans(30)
 			msg = "Šestopak!"
 		"kafa":
-			body.activate_speed_boost(1.5, 7.0)
+			body.activate_speed_boost(1.35, 7.0)
 			msg = "Kafa!"
 		"kesa":
 			body.add_shield(3)

@@ -14,12 +14,16 @@ extends CanvasLayer
 @onready var complete_hint: Label = $CompletePanel/VBox/Hint
 @onready var complete_unlock: Label = $CompletePanel/VBox/Unlock
 @onready var status_label: Label = $StatusLabel
+@onready var combo_label: Label = $ComboLabel
+
+var _message_tween: Tween
 
 
 func _ready() -> void:
 	boss_box.hide()
 	complete_panel.hide()
 	message_label.modulate.a = 0.0
+	combo_label.hide()
 
 
 func set_health(current: int, maximum: int) -> void:
@@ -50,15 +54,27 @@ func set_boss_health(current: int, maximum: int) -> void:
 
 func show_intro(text: String) -> void:
 	if text != "":
-		flash_message(text, 3.5)
+		flash_message(text, 2.0)
 
 
 func flash_message(text: String, duration: float = 2.5) -> void:
 	message_label.text = text
+	if _message_tween:
+		_message_tween.kill()
 	var t := create_tween()
+	_message_tween = t
 	t.tween_property(message_label, "modulate:a", 1.0, 0.2)
 	t.tween_interval(duration)
 	t.tween_property(message_label, "modulate:a", 0.0, 0.5)
+
+
+func set_combo(count: int) -> void:
+	combo_label.visible = count >= 2
+	combo_label.text = "KOMBO x%d" % count
+	if count >= 2:
+		combo_label.pivot_offset = combo_label.size / 2.0
+		combo_label.scale = Vector2.ONE * 1.5
+		create_tween().tween_property(combo_label, "scale", Vector2.ONE, 0.18)
 
 
 func set_status(text: String) -> void:

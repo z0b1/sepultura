@@ -12,9 +12,9 @@ const ABILITIES := [
 	{"id": "burp", "unlock_after": 1, "name": "Podrig", "key": "E",
 		"desc": "Udarni talas: odbaci sve oko tebe i oduva sve što leti ka tebi."},
 	{"id": "double", "unlock_after": 2, "name": "Dupla limenka", "key": "",
-		"desc": "Svako bacanje - dve limenke odjednom."},
-	{"id": "dash", "unlock_after": 3, "name": "Drugi vetar", "key": "Shift",
-		"desc": "Brzi trk u stranu. Dok trčiš, ništa te ne pogađa."},
+		"desc": "Svako bacanje: dve limenke odjednom."},
+	{"id": "dash", "unlock_after": 3, "name": "Drugi vetar", "key": "",
+		"desc": "Dva trka zaredom umesto jednog."},
 	{"id": "rakija", "unlock_after": 4, "name": "Rakija", "key": "Q",
 		"desc": "+40 HP i 6 sekundi duplog udarca."},
 ]
@@ -40,6 +40,21 @@ func _ready() -> void:
 			var ev := InputEventKey.new()
 			ev.physical_keycode = EXTRA_ACTIONS[action]
 			InputMap.action_add_event(action, ev)
+	_add_mouse_action("fire", MOUSE_BUTTON_LEFT)
+	_add_mouse_action("fire_heavy", MOUSE_BUTTON_RIGHT)
+	# dash also works on Space (easier to reach than Shift)
+	var space := InputEventKey.new()
+	space.physical_keycode = KEY_SPACE
+	InputMap.action_add_event("ability_dash", space)
+
+
+func _add_mouse_action(action: String, button: MouseButton) -> void:
+	if InputMap.has_action(action):
+		return
+	InputMap.add_action(action)
+	var ev := InputEventMouseButton.new()
+	ev.button_index = button
+	InputMap.action_add_event(action, ev)
 
 
 func has_ability(id: String) -> bool:
