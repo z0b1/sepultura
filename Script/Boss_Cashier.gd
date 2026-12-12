@@ -1,5 +1,5 @@
 # Boss_Cashier.gd
-# Level 5: the yapping cashier herself, behind her counter.
+# Level 5: the yapping cashier herself, pacing behind her counter.
 #   Phase 1 (100-66% HP): throws products from the till in a fan
 #   Phase 2 (66-33%):     + barcode-scanner beam (red warning line, then a hit)
 #   Phase 3 (33-0%):      + "BLA BLA" speech bubbles that slow you down, and she calls shoppers in
@@ -21,18 +21,20 @@ const PRODUCT_COLORS := [
 
 @export var item_scene: PackedScene = preload("res://Scenes/Projectile_ShopItem.tscn")
 @export var max_hp: int = 400
-@export var fan_interval: float = 2.3
-@export var fan_count: int = 4
+@export var fan_interval: float = 1.3
+@export var fan_count: int = 5
 @export var fan_spread_deg: float = 50.0
-@export var item_damage: int = 5
-@export var item_speed: float = 185.0
-@export var beam_interval: float = 5.5
-@export var beam_warning_time: float = 1.1
-@export var beam_damage: int = 12
+@export var item_damage: int = 8
+@export var item_speed: float = 290.0
+@export var beam_interval: float = 3.4
+@export var beam_warning_time: float = 0.7
+@export var beam_damage: int = 18
 @export var beam_width: float = 18.0
 @export var beam_length: float = 900.0
-@export var bla_interval: float = 3.2
-@export var shopper_call_interval: float = 10.0
+@export var bla_interval: float = 2.4
+@export var shopper_call_interval: float = 5.0
+@export var pace_distance: float = 44.0   # how far she walks left/right behind the counter
+@export var pace_speed: float = 1.6
 
 @onready var sprite: Sprite2D = $Sprite
 @onready var bubble: Label = $Bubble
@@ -53,6 +55,8 @@ var _beam_state := 0 # 0 none, 1 warning, 2 firing
 var _beam_dir := Vector2.DOWN
 var _beam_timer := 0.0
 var _dead := false
+var _home_x := 0.0
+var _pace := 0.0
 
 
 func _ready() -> void:
@@ -69,6 +73,7 @@ func set_game_node_reference(node: Node2D) -> void:
 
 
 func start_fight() -> void:
+	_home_x = global_position.x
 	active = true
 	health_changed.emit(current_hp, max_hp)
 
@@ -87,6 +92,10 @@ func _physics_process(delta: float) -> void:
 
 	if not active or not is_instance_valid(target_node):
 		return
+
+	if _beam_state == 0: # she stands still while scanning
+		_pace += delta * pace_speed * (1.0 + 0.3 * (phase - 1))
+		global_position.x = _home_x + sin(_pace) * pace_distance
 
 	_fan_cd -= delta
 	if _fan_cd <= 0.0:

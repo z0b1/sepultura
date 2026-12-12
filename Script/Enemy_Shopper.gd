@@ -2,7 +2,9 @@
 # A person standing in line. Built on the kit's Enemy_Shooter/Grunt pattern.
 #   QUEUED  -> stands in its queue slot and minds its own business
 #   ANGRY   -> stays in the slot (won't give up its place!) and throws the level's item at you
-#   CHASING -> left the line and chases you to hit you with a shopping bag
+#              until it loses patience and leaves the line
+#   CHASING -> runs around the shelves after you, throws on the move, and lunges when close
+#              (it stops and flashes red for a moment first: that's your cue to dash)
 #   DEAD
 extends CharacterBody2D
 
@@ -18,10 +20,15 @@ const ANGRY_LINES := [
 
 @export var item_scene: PackedScene = preload("res://Scenes/Projectile_ShopItem.tscn")
 @export var ExplosionScene: PackedScene = preload("res://Scenes/FX_Enemy_DeathExplosion.tscn")
-@export var melee_damage: int = 4
+@export var melee_damage: int = 8
 @export var melee_range: float = 34.0
-@export var melee_cooldown: float = 1.4
-@export var throw_range: float = 420.0
+@export var melee_cooldown: float = 0.9
+@export var throw_range: float = 460.0
+@export var lunge_range: float = 120.0
+@export var lunge_speed: float = 430.0
+@export var lunge_windup: float = 0.32
+@export var lunge_time: float = 0.3
+@export var lunge_cooldown: float = 2.2
 @export var score_value: int = 100
 
 @onready var sprite: Sprite2D = $Sprite
@@ -43,6 +50,13 @@ var data: LevelData
 var _throw_cd := 0.0
 var _melee_cd := 0.0
 var _flash := 0.0
+var _patience := 0.0
+var _lunge_cd := 0.0
+var _windup := 0.0
+var _lunge := 0.0
+var _lunge_dir := Vector2.ZERO
+var _walk_dir := Vector2.ZERO
+var _repath := 0.0
 var _mood_text := ""
 
 
@@ -50,7 +64,8 @@ func _ready() -> void:
 	add_to_group("enemies")
 	# give every shopper a slightly different look until the real sprites arrive
 	sprite.modulate = Color.from_hsv(randf(), randf_range(0.25, 0.6), randf_range(0.8, 1.0))
-	_throw_cd = randf_range(0.5, 1.5)
+	_throw_cd = randf_range(0.3, 1.0)
+	_lunge_cd = randf_range(0.3, 1.2)
 
 
 func setup(level_data: LevelData, chaser: bool) -> void:
@@ -85,6 +100,7 @@ func _physics_process(delta: float) -> void:
 	_flash = maxf(0.0, _flash - delta)
 	_throw_cd -= delta
 	_melee_cd -= delta
+	_lunge_cd -= delta
 
 	var desired := Vector2.ZERO
 	var has_target := is_instance_valid(target_node) and target_node.is_inside_tree()
@@ -102,12 +118,13 @@ func _physics_process(delta: float) -> void:
 				get_angry()
 			if state == State.ANGRY and has_target and dist < throw_range and _throw_cd <= 0.0:
 				_throw_item()
+			if state == State.ANGRY and data.patience > 0.0:
+				_patience -= delta
+				if _patience <= 0.0:
+					_start_chasing()
 		State.CHASING:
 			if has_target:
-				if dist > melee_range:
-					desired = (target_node.global_position - global_position).normalized() * speed
-				elif _melee_cd <= 0.0:
-					_melee()
+				desired = _chase(delta, dist)
 
 	velocity = desired
 	if knockback_velocity.length() > 1.0:
@@ -117,7 +134,12 @@ func _physics_process(delta: float) -> void:
 
 	if has_target and state != State.QUEUED:
 		sprite.flip_h = target_node.global_position.x < global_position.x
-	sprite.self_modulate = Color(3, 3, 3) if _flash > 0.0 else Color.WHITE
+	if _flash > 0.0:
+		sprite.self_modulate = Color(3, 3, 3)
+	elif _windup > 0.0:
+		sprite.self_modulate = Color(3, 0.4, 0.4)
+	else:
+		sprite.self_modulate = Color.WHITE
 	queue_redraw()
 
 
@@ -133,16 +155,63 @@ func _draw() -> void:
 		draw_string(font, Vector2(-4, -30), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 0.2, 0.2))
 
 
+func _chase(delta: float, dist: float) -> Vector2:
+	if dist <= melee_range and _melee_cd <= 0.0 and _windup <= 0.0:
+		_lunge = 0.0
+		_melee()
+		return Vector2.ZERO
+	if _lunge > 0.0:
+		_lunge -= delta
+		return _lunge_dir * lunge_speed
+	if _windup > 0.0:
+		_windup -= delta
+		if _windup <= 0.0:
+			_lunge = lunge_time
+			_lunge_dir = global_position.direction_to(target_node.global_position)
+		return Vector2.ZERO
+	if dist < lunge_range and _lunge_cd <= 0.0 and _can_see_target():
+		_lunge_cd = lunge_cooldown * randf_range(0.8, 1.3)
+		_windup = lunge_windup
+		return Vector2.ZERO
+	if _throw_cd <= 0.0 and dist > lunge_range and dist < throw_range and _can_see_target():
+		_throw_item()
+		_throw_cd *= 1.6 # less often than the ones standing still
+	_repath -= delta
+	if _repath <= 0.0:
+		_repath = randf_range(0.12, 0.2)
+		_walk_dir = global_position.direction_to(target_node.global_position)
+		if game_node_reference and "map" in game_node_reference:
+			_walk_dir = game_node_reference.map.walk_direction(global_position, target_node.global_position)
+		# don't all stand on the same spot
+		var push := Vector2.ZERO
+		for e in get_tree().get_nodes_in_group("enemies"):
+			var away: Vector2 = global_position - e.global_position
+			if e != self and away.length() < 30.0:
+				push += away.normalized() * 0.5
+		_walk_dir = (_walk_dir + push.limit_length(0.8)).normalized()
+	return _walk_dir * speed if dist > melee_range * 0.8 else Vector2.ZERO
+
+
+func _can_see_target() -> bool:
+	var query := PhysicsRayQueryParameters2D.create(global_position, target_node.global_position, 1 << 4)
+	return get_world_2d().direct_space_state.intersect_ray(query).is_empty()
+
+
+func _start_chasing() -> void:
+	state = State.CHASING
+	left_queue.emit(self)
+
+
 func get_angry() -> void:
 	if state != State.QUEUED:
 		return
 	_say(ANGRY_LINES.pick_random())
 	if is_chaser:
-		state = State.CHASING
-		left_queue.emit(self)
+		_start_chasing()
 	else:
 		state = State.ANGRY
-		_throw_cd = randf_range(1.0, 2.2) # give the player a moment
+		_patience = data.patience * randf_range(0.6, 1.5)
+		_throw_cd = randf_range(0.5, 1.3) # give the player a moment
 
 
 func _throw_item() -> void:
@@ -178,6 +247,8 @@ func take_damage(amount: int) -> void:
 	if state == State.DEAD:
 		return
 	current_hp -= amount
+	if game_node_reference and game_node_reference.has_method("play_sfx"):
+		game_node_reference.play_sfx("hit")
 	_flash = 0.12
 	if game_node_reference and game_node_reference.has_method("spawn_floating_text"):
 		game_node_reference.spawn_floating_text(global_position + Vector2(0, -20), "-%d" % amount, Color(1, 0.9, 0.3))

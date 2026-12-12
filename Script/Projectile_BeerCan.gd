@@ -1,5 +1,6 @@
 # Projectile_BeerCan.gd
-# The thrown beer can. It spins in flight and travels a distance set by the throw power.
+# The thrown beer can. It spins in flight and travels a distance set by the thrower.
+# With explosion_radius > 0 it is a shaken can: it blows up where it lands or on whatever it hits.
 # Layer 3 (player projectiles), mask 2 (enemies) + 5 (walls/shelves). It flies over the counter (layer 6).
 extends Area2D
 
@@ -7,7 +8,8 @@ var direction := Vector2.RIGHT
 var speed := 500.0
 var max_distance := 400.0
 var damage := 10
-var knockback_force := 220.0
+var knockback_force := 90.0 # low, so rapid fire does not pin people in place
+var explosion_radius := 0.0
 var owner_node: Node2D = null
 
 var _travelled := 0.0
@@ -34,6 +36,9 @@ func _physics_process(delta: float) -> void:
 func _on_body_entered(body: Node) -> void:
 	if _landed or body == owner_node:
 		return
+	if explosion_radius > 0.0:
+		_explode()
+		return
 	if body.is_in_group("enemies") and body.has_method("take_damage"):
 		body.take_damage(damage)
 		if body.has_method("apply_knockback"):
@@ -47,6 +52,9 @@ func _on_body_entered(body: Node) -> void:
 
 # Missed: the can rolls to a stop and fades out.
 func _land() -> void:
+	if explosion_radius > 0.0:
+		_explode()
+		return
 	_landed = true
 	set_deferred("monitoring", false)
 	var t := create_tween()
@@ -54,16 +62,35 @@ func _land() -> void:
 	t.tween_callback(queue_free)
 
 
-func _spawn_splash(color: Color) -> void:
+func _explode() -> void:
+	_landed = true
+	for e in get_tree().get_nodes_in_group("enemies"):
+		var to_enemy: Vector2 = e.global_position - global_position
+		if to_enemy.length() > explosion_radius + 11.0:
+			continue
+		if e.has_method("apply_knockback"):
+			e.apply_knockback(to_enemy.normalized() * 420.0)
+		if e.has_method("take_damage"):
+			e.take_damage(damage)
+	_spawn_splash(Color(1, 0.95, 0.7), 60, explosion_radius * 3.5)
+	var game := get_tree().get_first_node_in_group("game_root")
+	if game and game.has_method("play_sfx"):
+		game.play_sfx("explosion")
+	if is_instance_valid(owner_node):
+		owner_node.shake = maxf(owner_node.shake, 7.0)
+	queue_free()
+
+
+func _spawn_splash(color: Color, amount: int = 14, force: float = 160.0) -> void:
 	var p := CPUParticles2D.new()
 	p.one_shot = true
 	p.emitting = true
-	p.amount = 14
+	p.amount = amount
 	p.lifetime = 0.35
 	p.explosiveness = 1.0
 	p.spread = 180.0
-	p.initial_velocity_min = 60.0
-	p.initial_velocity_max = 160.0
+	p.initial_velocity_min = force * 0.4
+	p.initial_velocity_max = force
 	p.scale_amount_min = 2.0
 	p.scale_amount_max = 4.0
 	p.color = color

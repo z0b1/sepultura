@@ -10,9 +10,13 @@ const CASHIER_SCENE := preload("res://Scenes/Cashier.tscn")
 const BOSS_SCENE := preload("res://Scenes/Boss_Cashier.tscn")
 const GAME_OVER_SCENE := preload("res://Scenes/GameOverScreen.tscn")
 const PICKUP_SCENE := preload("res://Scenes/Pickup.tscn")
+const SFX := {
+	"hit": preload("res://Assets/Audio/bullet_hit_#1-1769801799396.mp3"),
+	"explosion": preload("res://Assets/Audio/barrel_explosion_#4-1769801128854.mp3"),
+}
 const PickupScript := preload("res://Script/Pickup.gd")
 
-@export_range(0.0, 1.0) var drop_chance: float = 0.35
+@export_range(0.0, 1.0) var drop_chance: float = 0.25
 
 @onready var map: ShopMap = $ShopMap
 @onready var entities: Node2D = $Entities
@@ -34,6 +38,7 @@ var queue_cleared := false
 var level_done := false
 var awaiting_continue := false
 var _reinforce_timer: Timer
+var _sfx := {}
 
 
 func _ready() -> void:
@@ -41,6 +46,13 @@ func _ready() -> void:
 	data = GameState.get_level_data()
 	GameState.music.play_level(GameState.current_level)
 	map.build(data.layout_id)
+	for key in SFX:
+		var audio := AudioStreamPlayer.new()
+		audio.stream = SFX[key]
+		audio.volume_db = -14.0
+		audio.max_polyphony = 4
+		add_child(audio)
+		_sfx[key] = audio
 
 	# player
 	player = PLAYER_SCENE.instantiate()
@@ -49,6 +61,7 @@ func _ready() -> void:
 	player.set_camera_limits(map.map_rect)
 	player.health_changed.connect(hud.set_health)
 	player.died.connect(_on_player_died)
+	player.combo_changed.connect(hud.set_combo)
 	hud.set_health(player.current_hp, player.max_hp)
 
 	# cashier / boss
@@ -63,7 +76,7 @@ func _ready() -> void:
 		boss.defeated.connect(_on_boss_defeated)
 		boss.request_shopper.connect(_spawn_reinforcement)
 		hud.show_boss_bar(true)
-		get_tree().create_timer(2.5).timeout.connect(boss.start_fight)
+		get_tree().create_timer(1.5).timeout.connect(boss.start_fight)
 	else:
 		cashier = CASHIER_SCENE.instantiate()
 		cashier.global_position = map.cashier_pos
@@ -111,8 +124,9 @@ func _make_shopper(chaser: bool) -> Node:
 
 # Everyone moves up to fill the gaps: "red se pomera".
 func _reassign_slots() -> void:
-	for i in queue_members.size():
-		var s = queue_members[i]
+	var members := queue_members.duplicate() # people can leave the line while we go through it
+	for i in members.size():
+		var s = members[i]
 		if i < map.queue_slots.size():
 			s.set_slot(i, map.queue_slots[i])
 		elif s.has_method("get_angry"):
@@ -158,11 +172,15 @@ func _spawn_reinforcement() -> void:
 				_reinforce_timer.stop()
 			return
 		reinforcements_spawned += 1
-	elif _alive_shoppers() >= 3:
+	elif _alive_shoppers() >= 5:
 		return
-	var s := _make_shopper(data.is_boss) # in the boss fight they come straight for you
+	# half of them cut into the line, the other half (and everyone in the boss fight) come straight for you
+	var rusher := data.is_boss or randf() < 0.5
+	var s := _make_shopper(rusher)
 	s.global_position = map.spawn_points.pick_random()
-	if not data.is_boss:
+	if rusher:
+		s.get_angry()
+	else:
 		queue_members.append(s)
 		_reassign_slots()
 		spawn_floating_text(s.global_position + Vector2(0, -34), "Samo jedno pitanje!", Color(1, 0.8, 0.4))
@@ -247,7 +265,6 @@ func _complete_level(text: String) -> void:
 	if _reinforce_timer:
 		_reinforce_timer.stop()
 	player.controls_enabled = false
-	player.cancel_throw()
 	for p in get_tree().get_nodes_in_group("enemy_projectiles"):
 		p.queue_free()
 	var unlock := GameState.ability_for_level(GameState.current_level)
@@ -256,7 +273,7 @@ func _complete_level(text: String) -> void:
 		var key_text: String = (" [" + unlock.key + "]") if unlock.key != "" else ""
 		unlock_text = "NOVA SPOSOBNOST: %s%s\n%s" % [unlock.name, key_text, unlock.desc]
 	hud.show_level_complete(text, GameState.is_last_level(), unlock_text)
-	get_tree().create_timer(0.6).timeout.connect(func(): awaiting_continue = true)
+	get_tree().create_timer(0.9).timeout.connect(func(): awaiting_continue = true)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -273,6 +290,13 @@ func _unhandled_input(event: InputEvent) -> void:
 # --- helpers used by shoppers/boss (same names as the kit's Game.gd where possible) ---
 func notify_enemy_destroyed(points: int) -> void:
 	score += points
+	if is_instance_valid(player):
+		player.on_kill()
+
+
+func play_sfx(key: String) -> void:
+	_sfx[key].pitch_scale = randf_range(0.85, 1.2)
+	_sfx[key].play()
 
 
 func spawn_floating_text(pos: Vector2, text: String, color: Color) -> void:

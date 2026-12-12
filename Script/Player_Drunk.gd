@@ -1,49 +1,63 @@
 # Player_Drunk.gd
-# The drunk guy. WASD moves him. Throwing a can takes three Space presses:
-#   1st Space -> the aim arrow starts swinging
-#   2nd Space -> locks the angle and the power bar starts filling
-#   3rd Space -> locks the power and throws
+# The drunk guy, twin-stick style:
+#   WASD          run
+#   mouse         aim
+#   left button   throw cans (hold for rapid fire)
+#   right button  shaken can: flies to the cursor and explodes
+#   Space/Shift   dash: nothing can hit you, and you knock over whoever is in the way
+#
+# Every knockout builds a combo: the higher it is, the faster you throw. Each one also heals a little.
 #
 # Abilities unlock as you clear levels (see GameState.ABILITIES):
-#   after level 1: Burp (E)          a shockwave that knocks back everyone near you
-#   after level 2: Double can        (passive) every throw sends out 2 cans
-#   after level 3: Second wind (Shift) a quick dash during which nothing can hit you
-#   after level 4: Rakija (Q)        +HP and a few seconds of double damage
+#   after level 1: Burp (E)      a shockwave that knocks back everyone near you
+#   after level 2: Double can    (passive) every throw sends out 2 cans
+#   after level 3: Second wind   (passive) two dashes in a row
+#   after level 4: Rakija (Q)    +HP and a few seconds of double damage
 #
 # Items (Pickup.gd): pivo (HP), šestopak (extra cans), kafa (speed), kesa (blocks hits).
 extends CharacterBody2D
 
 signal health_changed(current: int, maximum: int)
 signal died
+signal combo_changed(count: int)
 
-enum ThrowState { IDLE, AIMING, POWER, COOLDOWN }
-
-@export var base_speed: float = 170.0
+@export var base_speed: float = 270.0
+@export var acceleration: float = 2600.0
+@export var friction: float = 2200.0
 @export var max_hp: int = 120
 @export var can_scene: PackedScene = preload("res://Scenes/Projectile_BeerCan.tscn")
 
 @export_group("Throw")
-@export var aim_half_angle_deg: float = 75.0   # how far the arrow swings each side
-@export var aim_swing_speed: float = 2.6       # radians of phase per second
-@export var power_fill_speed: float = 1.4      # full bar sweeps per second
-@export var aiming_move_factor: float = 0.4    # move slower while aiming
-@export var throw_cooldown: float = 0.35
-@export var min_throw_speed: float = 330.0
-@export var max_throw_speed: float = 720.0
-@export var min_throw_distance: float = 110.0
-@export var max_throw_distance: float = 520.0
-@export var min_damage: int = 6
-@export var max_damage: int = 20
-@export var multi_can_spread_deg: float = 10.0
+@export var fire_interval: float = 0.17
+@export var can_speed: float = 760.0
+@export var can_range: float = 620.0
+@export var can_damage: int = 7
+@export var multi_can_spread_deg: float = 5.0
+
+@export_group("Shaken can")
+@export var heavy_cooldown: float = 1.8
+@export var heavy_speed: float = 620.0
+@export var heavy_range: float = 460.0
+@export var heavy_damage: int = 24
+@export var heavy_radius: float = 80.0
+
+@export_group("Dash")
+@export var dash_recharge: float = 0.9
+@export var dash_speed: float = 760.0
+@export var dash_time: float = 0.16
+@export var dash_damage: int = 10
+
+@export_group("Combo")
+@export var combo_time: float = 2.5            # time you have for the next knockout
+@export var combo_fire_bonus: float = 0.06     # throw speed per combo step
+@export var combo_fire_bonus_max: float = 0.6
+@export var heal_per_kill: int = 2
 
 @export_group("Abilities")
-@export var burp_cooldown: float = 6.0
+@export var burp_cooldown: float = 4.0
 @export var burp_radius: float = 120.0
 @export var burp_damage: int = 8
 @export var burp_force: float = 450.0
-@export var dash_cooldown: float = 2.5
-@export var dash_speed: float = 560.0
-@export var dash_time: float = 0.18
 @export var rakija_cooldown: float = 25.0
 @export var rakija_heal: int = 40
 @export var rakija_rage_time: float = 6.0
@@ -60,11 +74,13 @@ const TEX_FRONT_BEER := preload("res://Assets/Images/Player/macaSaPivom.png")
 
 var current_hp: int
 var facing := Vector2.UP
-var throw_state := ThrowState.IDLE
-var aim_phase := 0.0
 var aim_dir := Vector2.UP
-var power_phase := 0.0
-var power := 0.0
+var move_velocity := Vector2.ZERO
+var fire_cd := 0.0
+var heavy_cd := 0.0
+var combo := 0
+var combo_timer := 0.0
+var shake := 0.0
 var knockback_velocity := Vector2.ZERO
 var slow_factor := 1.0
 var slow_timer := 0.0
@@ -74,10 +90,12 @@ var _time := 0.0
 
 # abilities
 var burp_cd := 0.0
-var dash_cd := 0.0
+var dash_charges := 1
+var dash_cd := 0.0          # time until the next dash charge
 var rakija_cd := 0.0
 var _dash_timer := 0.0
 var _dash_dir := Vector2.ZERO
+var _dash_hit: Array = []   # enemies already hit by this dash
 var _burp_fx := 0.0         # 0..1 while the shockwave ring is expanding
 var rage_timer := 0.0
 
@@ -91,24 +109,19 @@ var shield_hits := 0         # kesa
 func _ready() -> void:
 	add_to_group("player")
 	current_hp = max_hp
+	dash_charges = max_dash_charges()
+	Input.set_default_cursor_shape(Input.CURSOR_CROSS)
 	health_changed.emit(current_hp, max_hp)
+
+
+func _exit_tree() -> void:
+	Input.set_default_cursor_shape(Input.CURSOR_ARROW)
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not controls_enabled:
 		return
-	if event.is_action_pressed("throw"):
-		match throw_state:
-			ThrowState.IDLE:
-				throw_state = ThrowState.AIMING
-				aim_phase = 0.0
-			ThrowState.AIMING:
-				throw_state = ThrowState.POWER
-				power_phase = 0.0
-			ThrowState.POWER:
-				_throw_can()
-		get_viewport().set_input_as_handled()
-	elif event.is_action_pressed("ability_burp"):
+	if event.is_action_pressed("ability_burp"):
 		_try_burp()
 	elif event.is_action_pressed("ability_dash"):
 		_try_dash()
@@ -126,23 +139,24 @@ func _physics_process(delta: float) -> void:
 	if input_dir.length_squared() > 0.01:
 		facing = input_dir.normalized()
 
-	var speed := base_speed * slow_factor * speed_boost_mult
-	match throw_state:
-		ThrowState.AIMING:
-			speed *= aiming_move_factor
-			aim_phase += aim_swing_speed * delta
-			var swing := sin(aim_phase) * deg_to_rad(aim_half_angle_deg)
-			var wobble := sin(_time * 9.0) * deg_to_rad(4.0) # drunk hands
-			aim_dir = facing.rotated(swing + wobble)
-		ThrowState.POWER:
-			speed = 0.0 # plant your feet
-			power_phase += power_fill_speed * delta
-			power = pingpong(power_phase, 1.0)
+	var to_mouse := get_global_mouse_position() - global_position
+	if to_mouse.length_squared() > 16.0:
+		aim_dir = to_mouse.normalized()
+	if controls_enabled:
+		if Input.is_action_pressed("fire_heavy") and heavy_cd <= 0.0:
+			_throw_heavy(to_mouse.length())
+		if Input.is_action_pressed("fire") and fire_cd <= 0.0:
+			_throw_can()
 
 	if _dash_timer > 0.0:
-		velocity = _dash_dir * dash_speed
+		move_velocity = _dash_dir * dash_speed
+		_dash_ram()
 	else:
-		velocity = input_dir * speed
+		set_collision_mask_value(2, true)
+		var target := input_dir * base_speed * slow_factor * speed_boost_mult
+		var rate := acceleration if input_dir != Vector2.ZERO else friction
+		move_velocity = move_velocity.move_toward(target, rate * delta)
+	velocity = move_velocity
 	if knockback_velocity.length() > 1.0:
 		velocity += knockback_velocity
 		knockback_velocity = knockback_velocity.move_toward(Vector2.ZERO, 900.0 * delta)
@@ -157,28 +171,25 @@ func _physics_process(delta: float) -> void:
 	player_sprite.modulate = Color(tint.r, tint.g, tint.b, player_sprite.modulate.a)
 
 	_update_sprite(velocity.length() > 10.0)
+	_update_camera(delta)
 	queue_redraw()
 
 
 # Pick the maca texture for the direction we face, plus a drunk waddle.
 func _update_sprite(moving: bool) -> void:
-	var aiming := throw_state in [ThrowState.AIMING, ThrowState.POWER]
-	if aiming:
-		player_sprite.texture = TEX_FRONT_BEER # beer in hand, ready to throw
-		player_sprite.flip_h = aim_dir.x < -0.2
-	elif absf(facing.x) >= absf(facing.y):
-		player_sprite.texture = TEX_RIGHT if facing.x > 0.0 else TEX_LEFT
-		player_sprite.flip_h = false
-	elif facing.y < 0.0:
+	var firing := controls_enabled and (Input.is_action_pressed("fire") or Input.is_action_pressed("fire_heavy"))
+	var look := aim_dir if firing else facing
+	player_sprite.flip_h = false
+	if absf(look.x) >= absf(look.y):
+		player_sprite.texture = TEX_RIGHT if look.x > 0.0 else TEX_LEFT
+	elif look.y < 0.0:
 		player_sprite.texture = TEX_BACK
-		player_sprite.flip_h = false
 	else:
 		player_sprite.texture = TEX_FRONT_BEER
-		player_sprite.flip_h = false
 
 	if moving:
-		body_pivot.rotation = sin(_time * 12.0) * 0.12                     # waddle
-		body_pivot.position = Vector2(0, -absf(sin(_time * 12.0)) * 3.0)   # little hop
+		body_pivot.rotation = sin(_time * 18.0) * 0.12                     # waddle
+		body_pivot.position = Vector2(0, -absf(sin(_time * 18.0)) * 3.0)   # little hop
 	else:
 		body_pivot.rotation = sin(_time * 1.8) * 0.05                      # drunk sway
 		body_pivot.position = Vector2(sin(_time * 2.3) * 1.5, 0)
@@ -186,7 +197,18 @@ func _update_sprite(moving: bool) -> void:
 
 func _tick_timers(delta: float) -> void:
 	burp_cd = maxf(0.0, burp_cd - delta)
-	dash_cd = maxf(0.0, dash_cd - delta)
+	fire_cd = maxf(0.0, fire_cd - delta)
+	heavy_cd = maxf(0.0, heavy_cd - delta)
+	if dash_charges < max_dash_charges():
+		dash_cd -= delta
+		if dash_cd <= 0.0:
+			dash_charges += 1
+			dash_cd = dash_recharge
+	if combo > 0:
+		combo_timer -= delta
+		if combo_timer <= 0.0:
+			combo = 0
+			combo_changed.emit(combo)
 	rakija_cd = maxf(0.0, rakija_cd - delta)
 	rage_timer = maxf(0.0, rage_timer - delta)
 	invuln_timer = maxf(0.0, invuln_timer - delta)
@@ -204,20 +226,13 @@ func _tick_timers(delta: float) -> void:
 
 
 func _draw() -> void:
-	if throw_state == ThrowState.AIMING or throw_state == ThrowState.POWER:
-		var arrow_len := 70.0
-		var tip := aim_dir * arrow_len
-		var col := Color(1, 0.85, 0.2, 0.9) if throw_state == ThrowState.AIMING else Color(1, 1, 1, 0.6)
-		draw_line(aim_dir * 18.0, tip, col, 3.0)
-		var side := aim_dir.orthogonal() * 7.0
-		draw_colored_polygon(PackedVector2Array([tip + aim_dir * 10.0, tip + side, tip - side]), col)
-	if throw_state == ThrowState.POWER:
-		var w := 46.0
-		var h := 7.0
-		var origin := Vector2(-w / 2.0, -50.0)
-		draw_rect(Rect2(origin - Vector2(1, 1), Vector2(w + 2, h + 2)), Color(0, 0, 0, 0.8))
-		var fill_col := Color(0.2, 0.9, 0.2).lerp(Color(0.95, 0.15, 0.1), power)
-		draw_rect(Rect2(origin, Vector2(w * power, h)), fill_col)
+	if _dash_timer > 0.0:
+		draw_line(Vector2.ZERO, -_dash_dir * 46.0, Color(1, 1, 1, 0.35), 14.0)
+	if controls_enabled:
+		var tip := aim_dir * 34.0
+		var side := aim_dir.orthogonal() * 5.0
+		var col := Color(1, 0.85, 0.2, 0.8) if heavy_cd <= 0.0 else Color(1, 1, 1, 0.45)
+		draw_colored_polygon(PackedVector2Array([tip + aim_dir * 9.0, tip + side, tip - side]), col)
 	if _burp_fx > 0.0:
 		var r := burp_radius * (1.0 - _burp_fx)
 		draw_arc(Vector2.ZERO, r, 0.0, TAU, 40, Color(0.6, 1.0, 0.3, _burp_fx), 4.0)
@@ -227,37 +242,52 @@ func _draw() -> void:
 
 # --- throwing ---
 func _throw_can() -> void:
+	fire_cd = fire_interval / (1.0 + minf(combo * combo_fire_bonus, combo_fire_bonus_max))
 	var dirs: Array[Vector2] = [aim_dir]
 	if GameState.has_ability("double"):
-		dirs = [aim_dir.rotated(deg_to_rad(-multi_can_spread_deg * 0.5)), aim_dir.rotated(deg_to_rad(multi_can_spread_deg * 0.5))]
+		var half := deg_to_rad(multi_can_spread_deg * 0.5)
+		dirs = [aim_dir.rotated(-half), aim_dir.rotated(half)]
 	if extra_cans > 0:
 		extra_cans -= 1
-		dirs.append(aim_dir.rotated(deg_to_rad(-multi_can_spread_deg * 1.6)))
-		dirs.append(aim_dir.rotated(deg_to_rad(multi_can_spread_deg * 1.6)))
-	var dmg := roundi(lerpf(min_damage, max_damage, power))
+		var wide := deg_to_rad(multi_can_spread_deg * 2.5)
+		dirs.append(aim_dir.rotated(-wide))
+		dirs.append(aim_dir.rotated(wide))
+	for d in dirs:
+		_spawn_can(d.rotated(randf_range(-0.03, 0.03)), can_speed, can_range, can_damage) # drunk hands
+	shake = maxf(shake, 1.2)
+
+
+func _throw_heavy(distance: float) -> void:
+	heavy_cd = heavy_cooldown
+	var can := _spawn_can(aim_dir, heavy_speed, clampf(distance - 20.0, 40.0, heavy_range), heavy_damage)
+	can.explosion_radius = heavy_radius
+	can.get_node("Sprite").scale *= 1.6
+	knockback_velocity = -aim_dir * 120.0
+	shake = maxf(shake, 3.0)
+
+
+func _spawn_can(dir: Vector2, speed: float, distance: float, dmg: int) -> Node2D:
+	var can := can_scene.instantiate()
+	can.direction = dir
+	can.speed = speed
+	can.max_distance = distance
+	can.damage = dmg * 2 if rage_timer > 0.0 else dmg
+	can.owner_node = self
+	can.position = position + dir * 20.0
+	get_parent().add_child(can)
 	if rage_timer > 0.0:
-		dmg *= 2
-	if can_scene:
-		for d in dirs:
-			var can := can_scene.instantiate()
-			can.global_position = global_position + d * 20.0
-			can.direction = d
-			can.speed = lerpf(min_throw_speed, max_throw_speed, power)
-			can.max_distance = lerpf(min_throw_distance, max_throw_distance, power)
-			can.damage = dmg
-			can.owner_node = self
-			get_parent().add_child(can)
-			if rage_timer > 0.0:
-				can.get_node("Sprite").modulate = Color(1, 0.3, 0.2)
-	throw_state = ThrowState.COOLDOWN
-	get_tree().create_timer(throw_cooldown).timeout.connect(func():
-		if throw_state == ThrowState.COOLDOWN:
-			throw_state = ThrowState.IDLE
-	)
+		can.get_node("Sprite").modulate = Color(1, 0.3, 0.2)
+	return can
 
 
-func cancel_throw() -> void:
-	throw_state = ThrowState.IDLE
+# The level calls this for every knockout.
+func on_kill() -> void:
+	combo += 1
+	combo_timer = combo_time
+	combo_changed.emit(combo)
+	shake = maxf(shake, 4.0)
+	if current_hp > 0:
+		heal(heal_per_kill)
 
 
 # --- abilities ---
@@ -281,15 +311,34 @@ func _try_burp() -> void:
 			p.queue_free()
 
 
+func max_dash_charges() -> int:
+	return 2 if GameState.has_ability("dash") else 1
+
+
 func _try_dash() -> void:
-	if not GameState.has_ability("dash") or dash_cd > 0.0:
+	if dash_charges <= 0 or _dash_timer > 0.0:
 		return
-	dash_cd = dash_cooldown
+	if dash_charges == max_dash_charges():
+		dash_cd = dash_recharge
+	dash_charges -= 1
 	_dash_timer = dash_time
-	_dash_dir = facing
-	invuln_timer = maxf(invuln_timer, dash_time + 0.05)
-	if throw_state != ThrowState.COOLDOWN:
-		throw_state = ThrowState.IDLE
+	var input_dir := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	_dash_dir = input_dir.normalized() if input_dir.length_squared() > 0.01 else facing
+	_dash_hit.clear()
+	knockback_velocity = Vector2.ZERO
+	set_collision_mask_value(2, false) # run straight through people
+	invuln_timer = maxf(invuln_timer, dash_time + 0.08)
+
+
+func _dash_ram() -> void:
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e in _dash_hit or e.global_position.distance_to(global_position) > 30.0:
+			continue
+		_dash_hit.append(e)
+		if e.has_method("apply_knockback"):
+			e.apply_knockback(_dash_dir * 380.0)
+		if e.has_method("take_damage"):
+			e.take_damage(dash_damage)
 
 
 func _try_rakija() -> void:
@@ -304,6 +353,8 @@ func _try_rakija() -> void:
 # Text for the HUD: abilities and active items.
 func get_status_text() -> String:
 	var parts: Array[String] = []
+	parts.append("[Space] Trk %d/%d" % [dash_charges, max_dash_charges()])
+	parts.append("[Desni klik] Mućkana %s" % ("spremno" if heavy_cd <= 0.0 else "%.0fs" % ceilf(heavy_cd)))
 	for a in GameState.ABILITIES:
 		if not GameState.has_ability(a.id):
 			continue
@@ -313,7 +364,6 @@ func get_status_text() -> String:
 		var cd := 0.0
 		match a.id:
 			"burp": cd = burp_cd
-			"dash": cd = dash_cd
 			"rakija": cd = rakija_cd
 		parts.append("[%s] %s %s" % [a.key, a.name, "spremno" if cd <= 0.0 else "%.0fs" % ceilf(cd)])
 	if rage_timer > 0.0:
@@ -351,12 +401,11 @@ func take_damage(amount: int) -> void:
 		_say("Kesa!", Color(0.5, 0.85, 1))
 		return
 	current_hp = maxi(0, current_hp - amount)
-	invuln_timer = 0.35
+	invuln_timer = 0.5
 	health_changed.emit(current_hp, max_hp)
-	_shake(6.0)
+	shake = maxf(shake, 8.0)
 	if current_hp <= 0:
 		controls_enabled = false
-		throw_state = ThrowState.IDLE
 		set_physics_process(false)
 		player_sprite.modulate = Color(0.5, 0.5, 0.5)
 		died.emit()
@@ -368,6 +417,8 @@ func heal(amount: int) -> void:
 
 
 func apply_knockback(force: Vector2) -> void:
+	if _dash_timer > 0.0:
+		return
 	knockback_velocity = force
 
 
@@ -389,8 +440,10 @@ func _say(text: String, color: Color) -> void:
 		game.spawn_floating_text(global_position + Vector2(0, -52), text, color)
 
 
-func _shake(strength: float) -> void:
-	var t := create_tween()
-	for i in 4:
-		t.tween_property(camera, "offset", Vector2(randf_range(-1, 1), randf_range(-1, 1)) * strength, 0.03)
-	t.tween_property(camera, "offset", Vector2.ZERO, 0.03)
+# The camera leans toward the cursor so you see more of what you're aiming at.
+func _update_camera(delta: float) -> void:
+	var view := get_viewport_rect().size
+	var lean := (get_viewport().get_mouse_position() - view / 2.0) / camera.zoom.x * 0.22
+	camera.position = lean.limit_length(80.0)
+	shake = move_toward(shake, 0.0, 28.0 * delta)
+	camera.offset = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * shake

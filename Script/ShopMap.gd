@@ -110,6 +110,7 @@ var spawn_points: Array[Vector2] = []
 var player_start := Vector2.ZERO
 var cashier_pos := Vector2.ZERO
 var map_rect := Rect2()
+var _astar := AStarGrid2D.new() # so angry shoppers can run around the shelves
 
 
 var _markers: Node2D
@@ -167,13 +168,19 @@ func build(layout_id: int) -> void:
 	var q_cells: Array[Vector2i] = []
 	var cashier_cell := Vector2i.ZERO
 	var width := 0
+	_astar.region = Rect2i(0, 0, rows[0].length(), rows.size())
+	_astar.cell_size = Vector2(tile_px, tile_px)
+	_astar.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	_astar.update()
 	for y in rows.size():
 		var row: String = rows[y]
 		width = maxi(width, row.length())
 		for x in row.length():
 			var cell := Vector2i(x, y)
 			var ch := row[x]
-			set_cell(cell, 0, tile_coords[_kind_for(ch)])
+			var kind := _kind_for(ch)
+			set_cell(cell, 0, tile_coords[kind])
+			_astar.set_point_solid(cell, kind in SOLID_ENV or kind in SOLID_COUNTER)
 			match ch:
 				"Q": q_cells.append(cell)
 				"P": player_start = to_global(map_to_local(cell))
@@ -185,6 +192,17 @@ func build(layout_id: int) -> void:
 	for cell in _order_queue(q_cells, cashier_cell):
 		queue_slots.append(to_global(map_to_local(cell)))
 	map_rect = Rect2(global_position, Vector2(width, rows.size()) * tile_px)
+
+
+# Direction to walk from one global position to another, going around shelves.
+func walk_direction(from: Vector2, to: Vector2) -> Vector2:
+	var a := local_to_map(to_local(from))
+	var b := local_to_map(to_local(to))
+	if a != b and _astar.is_in_boundsv(a) and _astar.is_in_boundsv(b):
+		var path := _astar.get_id_path(a, b)
+		if path.size() > 2:
+			return from.direction_to(to_global(map_to_local(path[1])))
+	return from.direction_to(to)
 
 
 func _kind_for(ch: String) -> String:
