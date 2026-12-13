@@ -63,6 +63,7 @@ signal combo_changed(count: int)
 @export var rakija_rage_time: float = 6.0
 
 # Maca sprites (side view, so we swap textures by direction instead of rotating)
+const GuitarScript := preload("res://Script/Guitar.gd")
 const TEX_LEFT := preload("res://Assets/Images/Player/maca1.png")
 const TEX_RIGHT := preload("res://Assets/Images/Player/maca2.png")
 const TEX_BACK := preload("res://Assets/Images/Player/maca3.png")
@@ -304,6 +305,11 @@ func _apply_upgrades() -> void:
 	heavy_cooldown *= pow(0.85, GameState.upgrade_level("mucanje"))
 	shield_hits += 2 * GameState.upgrade_level("kesa")
 	coin_magnet_radius += 60.0 * GameState.upgrade_level("magnet")
+	var guitar_level := GameState.upgrade_level("gitara")
+	if guitar_level > 0:
+		var guitar := GuitarScript.new()
+		guitar.setup(self, guitar_level)
+		add_child(guitar)
 
 
 # Money multiplier from the combo: x1 below 5 knockouts in a row, then x2, x3 ... up to x5.

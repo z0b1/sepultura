@@ -17,6 +17,8 @@ const ITEMS := [
 		"price": 20, "step": 10, "icon": "res://Assets/Images/Drops/Powerup_Shield.png"},
 	{"id": "magnet", "name": "Magnet za pare", "desc": "Pare ti prilaze iz daljeg", "max": 2,
 		"price": 10, "step": 10, "icon": "res://Assets/Images/Entities/novac.png"},
+	{"id": "gitara", "name": "Gitara", "desc": "Vrti se oko tebe i udara sve redom. Svaki nivo: jače i brže", "max": 3,
+		"price": 30, "step": 20, "icon": "res://Assets/Images/Entities/gitara.png"},
 ]
 
 var _money_label: Label
@@ -56,7 +58,7 @@ func _build_ui() -> void:
 	root.add_child(_money_label)
 
 	var grid := GridContainer.new()
-	grid.columns = 3
+	grid.columns = 4
 	grid.add_theme_constant_override("h_separation", 12)
 	grid.add_theme_constant_override("v_separation", 10)
 	root.add_child(grid)
