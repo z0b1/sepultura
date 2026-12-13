@@ -14,6 +14,7 @@ extends CanvasLayer
 @onready var complete_hint: Label = $CompletePanel/VBox/Hint
 @onready var complete_unlock: Label = $CompletePanel/VBox/Unlock
 @onready var status_label: Label = $StatusLabel
+@onready var money_label: Label = $MoneyLabel
 @onready var combo_label: Label = $ComboLabel
 
 var _message_tween: Tween
@@ -71,11 +72,16 @@ func flash_message(text: String, duration: float = 2.5) -> void:
 
 func set_combo(count: int) -> void:
 	combo_label.visible = count >= 2
-	combo_label.text = "KOMBO x%d" % count
+	var mult := clampi(1 + count / 5, 1, 5)
+	combo_label.text = "KOMBO x%d" % count + ("\nPARE x%d" % mult if mult > 1 else "")
 	if count >= 2:
-		combo_label.pivot_offset = combo_label.size / 2.0
+		combo_label.pivot_offset = Vector2(combo_label.size.x, 0.0) # grow to the left, stay on screen
 		combo_label.scale = Vector2.ONE * 1.5
 		create_tween().tween_property(combo_label, "scale", Vector2.ONE, 0.18)
+
+
+func set_money(amount: int) -> void:
+	money_label.text = "Pare: %d" % amount
 
 
 func set_status(text: String) -> void:
@@ -86,7 +92,7 @@ func show_level_complete(title: String, was_last: bool, unlock_text: String = ""
 	complete_title.text = title
 	complete_unlock.text = unlock_text
 	complete_unlock.visible = unlock_text != ""
-	complete_hint.text = "SPACE: kraj igre" if was_last else "SPACE: sledeći nivo"
+	complete_hint.text = "SPACE: kraj igre" if was_last else "SPACE: u prodavnicu"
 	complete_panel.show()
 
 

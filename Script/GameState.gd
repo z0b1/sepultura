@@ -6,6 +6,8 @@ const LEVEL_COUNT := 5
 const LEVEL_SCENE := "res://Scenes/Level.tscn"
 const MENU_SCENE := "res://Scenes/MainMenu.tscn"
 const VICTORY_SCENE := "res://Scenes/Victory.tscn"
+const SHOP_SCENE := "res://Scenes/Shop.tscn"
+const SAVE_PATH := "user://sepultura_save.cfg"
 
 # One new ability for every level you clear.
 const ABILITIES := [
@@ -27,10 +29,15 @@ const EXTRA_ACTIONS := {
 }
 
 var current_level: int = 1
+var money: int = 0              # "pare", spent in the shop between levels
+var upgrades: Dictionary = {}   # shop upgrade id -> how many times bought
+var highest_level: int = 1      # for level select
+var _level_start_money := 0     # money you had when the level started (lost on retry)
 var music: Node # Music.gd, lives under GameState so it keeps playing between scenes
 
 
 func _ready() -> void:
+	load_game()
 	music = preload("res://Script/Music.gd").new()
 	music.name = "Music"
 	add_child(music)
@@ -85,25 +92,93 @@ func is_last_level() -> bool:
 	return current_level >= LEVEL_COUNT
 
 
+# New run from the menu: money and upgrades start from zero (unlocked levels stay).
 func start_game() -> void:
 	current_level = 1
+	money = 0
+	upgrades = {}
+	save_game()
 	_change_scene(LEVEL_SCENE)
 
 
+# Level select: play any level you have reached, with the money and upgrades you have now.
+func start_level(level: int) -> void:
+	current_level = clampi(level, 1, mini(highest_level, LEVEL_COUNT))
+	_change_scene(LEVEL_SCENE)
+
+
+# Called by the Level when it starts.
+func on_level_started() -> void:
+	_level_start_money = money
+
+
+# After a won level: the shop, then the next level. After the last one: victory.
 func next_level() -> void:
 	if is_last_level():
+		save_game()
 		_change_scene(VICTORY_SCENE)
 	else:
 		current_level += 1
-		_change_scene(LEVEL_SCENE)
+		highest_level = maxi(highest_level, current_level)
+		save_game()
+		_change_scene(SHOP_SCENE)
+
+
+# From the shop.
+func continue_to_level() -> void:
+	_change_scene(LEVEL_SCENE)
 
 
 func restart_level() -> void:
+	money = _level_start_money # coins picked up in the failed attempt are lost
 	_change_scene(LEVEL_SCENE)
 
 
 func go_to_menu() -> void:
+	if get_tree().current_scene and get_tree().current_scene.is_in_group("game_root"):
+		money = _level_start_money # leaving a level halfway
+	save_game()
 	_change_scene(MENU_SCENE)
+
+
+# --- money & upgrades ---
+func add_money(amount: int) -> void:
+	money += amount
+
+
+func spend_money(amount: int) -> bool:
+	if amount > money:
+		return false
+	money -= amount
+	save_game()
+	return true
+
+
+func upgrade_level(id: String) -> int:
+	return int(upgrades.get(id, 0))
+
+
+func add_upgrade(id: String) -> void:
+	upgrades[id] = upgrade_level(id) + 1
+	save_game()
+
+
+# --- save file ---
+func save_game() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("progress", "highest_level", highest_level)
+	cfg.set_value("progress", "money", money)
+	cfg.set_value("progress", "upgrades", upgrades)
+	cfg.save(SAVE_PATH)
+
+
+func load_game() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(SAVE_PATH) != OK:
+		return
+	highest_level = int(cfg.get_value("progress", "highest_level", 1))
+	money = int(cfg.get_value("progress", "money", 0))
+	upgrades = cfg.get_value("progress", "upgrades", {})
 
 
 func _change_scene(path: String) -> void:

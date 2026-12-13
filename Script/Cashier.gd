@@ -21,6 +21,7 @@ const YAP_LINES := [
 @onready var sprite: Sprite2D = $Sprite
 
 var _done := false
+var _vip_timer := 0.0
 
 
 func _ready() -> void:
@@ -37,9 +38,24 @@ func _process(_delta: float) -> void:
 
 
 func _next_line() -> void:
-	if _done:
+	if _done or _vip_timer > 0.0:
 		return
 	bubble.text = YAP_LINES.pick_random()
+
+
+# Easter egg: the VIP gets served instantly.
+func serve_vip(duration: float) -> void:
+	if _done:
+		return
+	_vip_timer = duration
+	bubble.text = "Izvolite, izvolite! Za vas odmah!"
+	bubble.modulate = Color(1, 0.95, 0.6)
+	get_tree().create_timer(duration).timeout.connect(func():
+		_vip_timer = 0.0
+		if not _done:
+			bubble.modulate = Color.WHITE
+			_next_line()
+	)
 
 
 # Called when the queue is cleared.

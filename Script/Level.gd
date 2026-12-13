@@ -16,6 +16,7 @@ const SFX := {
 }
 const PickupScript := preload("res://Script/Pickup.gd")
 
+@export_range(0.0, 1.0) var coin_chance: float = 0.7   # chance a knocked-out shopper drops pare
 @export_range(0.0, 1.0) var drop_chance: float = 0.25
 
 @onready var map: ShopMap = $ShopMap
@@ -37,6 +38,13 @@ var score := 0
 var queue_cleared := false
 var level_done := false
 var awaiting_continue := false
+
+# Easter egg (see Easter_VIP.gd)
+const VIP_SCENE := preload("res://Scenes/Easter_VIP.tscn")
+const VIP_CODE := [KEY_V, KEY_U, KEY_C, KEY_I, KEY_C]
+@export_range(0.0, 1.0) var vip_chance: float = 0.2
+var _vip: Node2D
+var _code_pos := 0
 var _reinforce_timer: Timer
 var _sfx := {}
 
@@ -45,6 +53,7 @@ func _ready() -> void:
 	add_to_group("game_root")
 	data = GameState.get_level_data()
 	GameState.music.play_level(GameState.current_level)
+	GameState.on_level_started()
 	map.build(data.layout_id)
 	for key in SFX:
 		var audio := AudioStreamPlayer.new()
@@ -103,6 +112,8 @@ func _ready() -> void:
 		_reinforce_timer.start()
 
 	_make_checkout_area()
+	if not data.is_boss and randf() < vip_chance:
+		get_tree().create_timer(randf_range(18.0, 40.0), false).timeout.connect(_spawn_vip)
 
 	hud.set_level(GameState.current_level, GameState.LEVEL_COUNT, data.level_title)
 	hud.set_item_hint(data.throw_item_name)
@@ -157,6 +168,8 @@ func _on_shopper_left_queue(s) -> void:
 func _on_shopper_died(s) -> void:
 	if randf() < drop_chance:
 		spawn_pickup(s.global_position)
+	if randf() < coin_chance:
+		spawn_coins(s.global_position, randi_range(1, 2))
 	queue_members.erase(s)
 	_reassign_slots()
 	defeated_count += 1
@@ -187,7 +200,7 @@ func _spawn_reinforcement() -> void:
 				_reinforce_timer.stop()
 			return
 		reinforcements_spawned += 1
-	elif _alive_shoppers() >= 5:
+	elif _alive_shoppers() >= 2:
 		return
 	# half of them cut into the line, the other half (and everyone in the boss fight) come straight for you
 	var rusher := data.is_boss or randf() < 0.5
@@ -225,6 +238,17 @@ func spawn_pickup(pos: Vector2, kind: String = "") -> void:
 func _process(_delta: float) -> void:
 	if is_instance_valid(player):
 		hud.set_status(player.get_status_text())
+	hud.set_money(GameState.money)
+
+
+# Drops `count` coins scattered a little around `pos`.
+func spawn_coins(pos: Vector2, count: int, value: int = 1) -> void:
+	for i in count:
+		var c := PICKUP_SCENE.instantiate()
+		c.kind = "pare"
+		c.value = value
+		c.global_position = pos + Vector2(randf_range(-14, 14), randf_range(-10, 10))
+		entities.add_child.call_deferred(c)
 
 
 # --- checkout ---
@@ -291,7 +315,24 @@ func _complete_level(text: String) -> void:
 	get_tree().create_timer(0.9).timeout.connect(func(): awaiting_continue = true)
 
 
+func _spawn_vip() -> void:
+	if level_done or data.is_boss or is_instance_valid(_vip) or map.queue_slots.is_empty():
+		return
+	var till: Vector2 = map.queue_slots[0] + Vector2(32, 0)
+	if not map.is_floor(till):
+		till = map.queue_slots[0]
+	var from: Vector2 = map.spawn_points.pick_random() if not map.spawn_points.is_empty() else map.player_start
+	_vip = VIP_SCENE.instantiate()
+	entities.add_child(_vip)
+	_vip.start(self, from, till)
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		_code_pos = _code_pos + 1 if event.physical_keycode == VIP_CODE[_code_pos] else (1 if event.physical_keycode == VIP_CODE[0] else 0)
+		if _code_pos >= VIP_CODE.size():
+			_code_pos = 0
+			_spawn_vip()
 	if event.is_action_pressed("ui_cancel"):
 		if pause_menu.visible:
 			pause_menu.hide_pause_menu()

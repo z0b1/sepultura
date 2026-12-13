@@ -110,6 +110,7 @@ var shield_hits := 0         # kesa
 
 func _ready() -> void:
 	add_to_group("player")
+	_apply_upgrades()
 	current_hp = max_hp
 	dash_charges = max_dash_charges()
 	Input.set_default_cursor_shape(Input.CURSOR_CROSS)
@@ -292,6 +293,24 @@ func _spawn_can(dir: Vector2, speed: float, distance: float, dmg: int) -> Node2D
 
 
 # The level calls this for every knockout.
+# Shop upgrades (see Shop.gd for prices and names).
+var coin_magnet_radius := 70.0
+
+func _apply_upgrades() -> void:
+	can_damage += 2 * GameState.upgrade_level("limenka")
+	fire_interval *= pow(0.9, GameState.upgrade_level("ruka"))
+	max_hp += 20 * GameState.upgrade_level("stomak")
+	heavy_damage += 10 * GameState.upgrade_level("mucanje")
+	heavy_cooldown *= pow(0.85, GameState.upgrade_level("mucanje"))
+	shield_hits += 2 * GameState.upgrade_level("kesa")
+	coin_magnet_radius += 60.0 * GameState.upgrade_level("magnet")
+
+
+# Money multiplier from the combo: x1 below 5 knockouts in a row, then x2, x3 ... up to x5.
+func money_multiplier() -> int:
+	return clampi(1 + combo / 5, 1, 5)
+
+
 func on_kill() -> void:
 	combo += 1
 	combo_timer = combo_time
