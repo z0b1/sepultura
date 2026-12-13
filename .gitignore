@@ -2,5 +2,8 @@
 .godot/
 /android/
 
+# exported game
+/build/
+
 # original music downloads (converted to .ogg in Assets/Audio/Music)
 Assets/Audio/*.webm
