@@ -14,14 +14,16 @@ const YELLOW := Color(1.0, 0.83, 0.1)
 const PANEL_BG := Color(0.07, 0.05, 0.06, 0.84)
 const TITLE_FONT := preload("res://Assets/Fonts/Bungee.ttf")
 const COIN_TEX := preload("res://Assets/Images/Entities/novac.png")
+const CharacterView := preload("res://Script/CharacterView.gd")
 
+var _card: Control
+var _timer_box: Control
 var _hp_bar: HpBar
 var _level_num: Label
 var _level_title: Label
 var _queue_label: Label
 var _item_icon: TextureRect
 var _item_label: Label
-var _portrait: TextureRect
 var _boss_box: VBoxContainer
 var _boss_bar: HpBar
 var _combo_box: VBoxContainer
@@ -35,6 +37,7 @@ var _abilities: AbilityBar
 var _controls: Label
 var _banner: PanelContainer
 var _banner_label: Label
+var _banner_sub: Label
 var _banner_tween: Tween
 var _complete: ColorRect
 var _complete_card: Control
@@ -108,12 +111,20 @@ func show_intro(text: String) -> void:
 		flash_message(text, 2.4)
 
 
+# The first line is big, the rest is smaller.
 func flash_message(text: String, duration: float = 2.5) -> void:
-	_banner_label.text = text.replace("\r", "") # Windows line endings in .tres texts would show as empty lines
+	text = text.replace("\r", "") # Windows line endings in .tres texts would show as empty lines
+	_banner_label.text = text.get_slice("\n", 0)
+	_banner_sub.text = text.substr(_banner_label.text.length()).strip_edges()
+	_banner_sub.visible = _banner_sub.text != ""
 	if _banner_tween:
 		_banner_tween.kill()
 	_banner.reset_size()
-	_banner.position.x = (_banner.get_viewport_rect().size.x - _banner.size.x) / 2.0
+	# in the free space between the level card and the timer, so it doesn't cover the queue;
+	# in the boss fight it goes under her HP bar
+	var left := _card.position.x + _card.get_combined_minimum_size().x
+	var right := _banner.get_viewport_rect().size.x - 12.0 - _timer_box.get_combined_minimum_size().x
+	_banner.position = Vector2((left + right - _banner.size.x) / 2.0, 76.0 if _boss_box.visible else 14.0)
 	_banner.pivot_offset = _banner.size / 2.0
 	_banner.scale = Vector2(0.6, 0.6)
 	_banner.modulate.a = 0.0
@@ -149,11 +160,6 @@ func set_money(amount: int) -> void:
 		_money_box.pivot_offset = _money_box.size
 		_money_box.scale = Vector2.ONE * 1.15
 		create_tween().tween_property(_money_box, "scale", Vector2.ONE, 0.15)
-
-
-# Old text status line: the power slots show all of this now.
-func set_status(_text: String) -> void:
-	pass
 
 
 # The power slots read cooldowns straight from the player every frame.
@@ -197,16 +203,14 @@ func _build_top_left() -> void:
 	var card := _panel(PANEL_BG, RED)
 	card.position = Vector2(12, 12)
 	add_child(card)
+	_card = card
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	card.add_child(row)
 
-	_portrait = TextureRect.new()
-	_portrait.custom_minimum_size = Vector2(56, 56)
-	_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_set_portrait()
-	row.add_child(_portrait)
+	var portrait := CharacterView.new()
+	portrait.custom_minimum_size = Vector2(56, 56)
+	row.add_child(portrait)
 
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 3)
@@ -308,6 +312,7 @@ func _build_timer() -> void:
 	box.offset_right = -12
 	box.offset_top = 12
 	add_child(box)
+	_timer_box = box
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", -6)
 	box.add_child(col)
@@ -382,16 +387,20 @@ func _build_banner() -> void:
 	style.set_corner_radius_all(4)
 	style.content_margin_left = 28
 	style.content_margin_right = 28
-	style.content_margin_top = 10
-	style.content_margin_bottom = 12
+	style.content_margin_top = 6
+	style.content_margin_bottom = 8
 	_banner.add_theme_stylebox_override("panel", style)
-	_banner.position.y = 132
 	_banner.modulate.a = 0.0
 	add_child(_banner)
+	var lines := VBoxContainer.new()
+	lines.add_theme_constant_override("separation", -2)
+	_banner.add_child(lines)
 	_banner_label = _label("", 26, Color(1, 0.95, 0.75))
-	_banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_banner_label.add_theme_constant_override("outline_size", 6)
-	_banner.add_child(_banner_label)
+	_banner_sub = _label("", 17, Color(1, 1, 1, 0.9))
+	for l in [_banner_label, _banner_sub]:
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lines.add_child(l)
 
 
 func _build_complete() -> void:
@@ -433,19 +442,6 @@ func _build_complete() -> void:
 
 
 # ---------------------------------------------------------------- helpers
-func _set_portrait() -> void:
-	var data := GameState.skin_data()
-	if data.has("texture"):
-		var atlas := AtlasTexture.new()
-		atlas.atlas = load(data.texture)
-		atlas.region = data.region
-		_portrait.texture = atlas
-		_portrait.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	else:
-		_portrait.texture = load("res://Assets/Images/Player/macaSaPivom.png")
-		_portrait.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-
-
 func _panel(bg: Color, border: Color, border_w := 2) -> PanelContainer:
 	var p := PanelContainer.new()
 	var s := StyleBoxFlat.new()

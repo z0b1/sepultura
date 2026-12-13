@@ -1,5 +1,5 @@
 # Level.gd
-# Runs one level (it replaces the kit's Game.gd). It reads its settings from GameState.get_level_data().
+# Runs one level. It reads its settings from GameState.get_level_data().
 # Goal for levels 1-4: knock out everyone in the queue, then walk up to the till to buy your beer.
 # Level 5: beat the cashier.
 # Endless mode runs here too: every wave is one level made by EndlessWaves.gd.
@@ -11,12 +11,9 @@ const CASHIER_SCENE := preload("res://Scenes/Cashier.tscn")
 const BOSS_SCENE := preload("res://Scenes/Boss_Cashier.tscn")
 const GAME_OVER_SCENE := preload("res://Scenes/GameOverScreen.tscn")
 const PICKUP_SCENE := preload("res://Scenes/Pickup.tscn")
-const SFX := {
-	"hit": preload("res://Assets/Audio/bullet_hit_#1-1769801799396.mp3"),
-	"explosion": preload("res://Assets/Audio/barrel_explosion_#4-1769801128854.mp3"),
-}
 const EndlessWaves := preload("res://Script/EndlessWaves.gd")
 const PickupScript := preload("res://Script/Pickup.gd")
+const MIN_SPAWN_DISTANCE := 200.0 # new people don't walk in right next to you
 
 @export_range(0.0, 1.0) var coin_chance: float = 0.7   # chance a knocked-out shopper drops pare
 @export_range(0.0, 1.0) var drop_chance: float = 0.18
@@ -36,7 +33,6 @@ var queue_members: Array = []   # shoppers still standing in line, ordered from 
 var total_to_defeat := 0
 var defeated_count := 0
 var reinforcements_spawned := 0
-var score := 0
 var queue_cleared := false
 var level_done := false
 var awaiting_continue := false
@@ -46,9 +42,9 @@ const VIP_SCENE := preload("res://Scenes/Easter_VIP.tscn")
 const VIP_CODE := [KEY_V, KEY_U, KEY_C, KEY_I, KEY_C]
 @export_range(0.0, 1.0) var vip_chance: float = 0.2
 var _vip: Node2D
+var _vip_came := false # once per level, or you could call him again and again for his money
 var _code_pos := 0
 var _reinforce_timer: Timer
-var _sfx := {}
 
 
 func _ready() -> void:
@@ -57,13 +53,6 @@ func _ready() -> void:
 	GameState.music.play_level(GameState.level_theme())
 	GameState.on_level_started()
 	map.build_level(data, GameState.map_seed())
-	for key in SFX:
-		var audio := AudioStreamPlayer.new()
-		audio.stream = SFX[key]
-		audio.volume_db = -14.0
-		audio.max_polyphony = 4
-		add_child(audio)
-		_sfx[key] = audio
 
 	# player
 	player = PLAYER_SCENE.instantiate()
@@ -133,19 +122,17 @@ func _ready() -> void:
 	hud.set_item_icon(data.throw_item_texture)
 	_update_queue_hud()
 	hud.set_controls_text(_controls_text())
-	var intro := data.intro_text
+	var intro := data.level_title + "\n" + data.intro_text
 	if GameState.endless:
 		intro = "TALAS %d" % GameState.current_level
 		if data.is_boss:
-			intro += "\nKASIRKA!"
+			intro += " · KASIRKA!"
 		elif GameState.current_level == 1:
 			intro += "\nObori ih što više. Nema kraja, imaš jedan život."
 	var fresh := GameState.ability_for_level(GameState.current_level - 1)
 	if not fresh.is_empty() and GameState.has_ability(fresh.id):
 		var key_text: String = (" [" + fresh.key + "]") if fresh.key != "" else ""
 		intro += "\nNOVA MOĆ: %s%s" % [fresh.name, key_text]
-	if GameState.difficulty_text() != "":
-		intro += "\n" + GameState.difficulty_text()
 	hud.show_intro(intro)
 
 
@@ -162,8 +149,6 @@ func _controls_text() -> String:
 func _make_shopper(chaser: bool) -> Node:
 	var s := SHOPPER_SCENE.instantiate()
 	s.setup(data, chaser)
-	if GameState.endless:
-		s.melee_damage = roundi(s.melee_damage * EndlessWaves.damage_mult(GameState.current_level))
 	s.set_target(player)
 	s.set_game_node_reference(self)
 	s.died.connect(_on_shopper_died)
@@ -216,7 +201,7 @@ func _alive_shoppers() -> int:
 
 # Someone cuts into the line (reinforcements). In the boss level the cashier calls them in.
 func _spawn_reinforcement() -> void:
-	if level_done or map.spawn_points.is_empty():
+	if level_done or not is_inside_tree() or map.spawn_points.is_empty():
 		return
 	if not data.is_boss:
 		if GameState.endless and _alive_shoppers() >= EndlessWaves.MAX_ALIVE:
@@ -235,7 +220,10 @@ func _spawn_reinforcement() -> void:
 	# half of them cut into the line, the other half (and everyone in the boss fight) come straight for you
 	var rusher := data.is_boss or randf() < 0.5
 	var s := _make_shopper(rusher)
-	s.global_position = map.spawn_points.pick_random()
+	s.global_position = _pick_entrance()
+	s.modulate.a = 0.0
+	s.create_tween().tween_property(s, "modulate:a", 1.0, 0.3)
+	GameState.sfx.play("door")
 	if rusher:
 		s.get_angry()
 	else:
@@ -243,6 +231,18 @@ func _spawn_reinforcement() -> void:
 		_reassign_slots()
 		spawn_floating_text(s.global_position + Vector2(0, -34), "Samo jedno pitanje!", Color(1, 0.8, 0.4))
 	_update_queue_hud()
+
+
+# An entrance that isn't right next to the player (or the farthest one, if they all are).
+func _pick_entrance() -> Vector2:
+	var far: Array[Vector2] = []
+	var farthest := map.spawn_points[0]
+	for p in map.spawn_points:
+		if p.distance_to(player.global_position) >= MIN_SPAWN_DISTANCE:
+			far.append(p)
+		if p.distance_to(player.global_position) > farthest.distance_to(player.global_position):
+			farthest = p
+	return farthest if far.is_empty() else far.pick_random()
 
 
 func alert_shoppers_near(pos: Vector2, radius: float) -> void:
@@ -300,7 +300,7 @@ func _make_checkout_area() -> void:
 	)
 
 
-func _on_queue_cleared() -> void:
+func _on_queue_cleared(message := "RED JE PRAZAN! Idi na kasu!") -> void:
 	if queue_cleared:
 		return
 	queue_cleared = true
@@ -309,7 +309,8 @@ func _on_queue_cleared() -> void:
 	checkout_area.visible = true
 	checkout_area.queue_redraw()
 	checkout_area.set_deferred("monitoring", true)
-	hud.flash_message("RED JE PRAZAN! Idi na kasu!")
+	hud.flash_message(message)
+	GameState.sfx.play("cleared")
 
 
 func _on_checkout_entered(body: Node) -> void:
@@ -322,9 +323,18 @@ func _on_boss_defeated() -> void:
 	for e in get_tree().get_nodes_in_group("enemies"):
 		if e.has_method("get_angry") and e.is_alive():
 			e.take_damage(9999)
+	_clear_thrown_items() # nothing may kill you after you have won
 	hud.show_boss_bar(false)
-	get_tree().create_timer(1.5).timeout.connect(func():
-		_complete_level("Kasirka je pala!" if GameState.endless else "Konačno... PIVO!"))
+	hud.set_queue_text("Kasirka je pala!")
+	if GameState.endless: # walk to the till like after any other wave, so there is time for her money
+		_on_queue_cleared("KASIRKA JE PALA!\nPokupi pare i idi na kasu.")
+	else:
+		get_tree().create_timer(1.5).timeout.connect(_complete_level.bind("Konačno... PIVO!"))
+
+
+func _clear_thrown_items() -> void:
+	for p in get_tree().get_nodes_in_group("enemy_projectiles"):
+		p.queue_free()
 
 
 func _complete_level(text: String) -> void:
@@ -334,8 +344,9 @@ func _complete_level(text: String) -> void:
 	if _reinforce_timer:
 		_reinforce_timer.stop()
 	player.controls_enabled = false
-	for p in get_tree().get_nodes_in_group("enemy_projectiles"):
-		p.queue_free()
+	_clear_thrown_items()
+	GameState.sfx.play("win")
+	GameState.music.duck(1.4)
 	var unlock := GameState.ability_for_level(GameState.current_level)
 	var unlock_text := ""
 	if not unlock.is_empty():
@@ -354,8 +365,9 @@ func _complete_level(text: String) -> void:
 
 
 func _spawn_vip() -> void:
-	if level_done or data.is_boss or is_instance_valid(_vip) or map.queue_slots.is_empty():
+	if _vip_came or level_done or data.is_boss or map.queue_slots.is_empty():
 		return
+	_vip_came = true
 	var till: Vector2 = map.queue_slots[0] + Vector2(32, 0)
 	if not map.is_floor(till):
 		till = map.queue_slots[0]
@@ -381,9 +393,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		GameState.next_level()
 
 
-# --- helpers used by shoppers/boss (same names as the kit's Game.gd where possible) ---
-func notify_enemy_destroyed(points: int) -> void:
-	score += points
+# --- helpers used by the shoppers and the boss ---
+func notify_enemy_destroyed() -> void:
 	_count_kill()
 	if is_instance_valid(player):
 		player.on_kill()
@@ -393,11 +404,6 @@ func notify_enemy_destroyed(points: int) -> void:
 func _count_kill() -> void:
 	if GameState.endless and not level_done and GameState.add_kill():
 		hud.flash_message("NOVI REKORD!", 1.6)
-
-
-func play_sfx(key: String) -> void:
-	_sfx[key].pitch_scale = randf_range(0.85, 1.2)
-	_sfx[key].play()
 
 
 func spawn_floating_text(pos: Vector2, text: String, color: Color) -> void:
@@ -422,6 +428,8 @@ func _on_player_died() -> void:
 	if level_done:
 		return
 	level_done = true
+	GameState.sfx.play("game_over")
+	GameState.music.duck(1.8)
 	if GameState.endless:
 		GameState.save_game() # high score
 	if _reinforce_timer:

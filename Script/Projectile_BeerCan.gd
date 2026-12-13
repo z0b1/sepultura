@@ -74,9 +74,7 @@ func _explode() -> void:
 		if e.has_method("take_damage"):
 			e.take_damage(damage)
 	_spawn_splash(Color(1, 0.95, 0.7), 60, explosion_radius * 3.5)
-	var game := get_tree().get_first_node_in_group("game_root")
-	if game and game.has_method("play_sfx"):
-		game.play_sfx("explosion")
+	GameState.sfx.play("explosion")
 	if is_instance_valid(owner_node):
 		owner_node.shake = maxf(owner_node.shake, 7.0)
 	queue_free()

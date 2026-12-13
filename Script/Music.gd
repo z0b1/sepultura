@@ -12,18 +12,26 @@ const TRACKS := {
 	5: "res://Assets/Audio/Music/boss_for_whom_the_bell_tolls.ogg",
 	"victory": "res://Assets/Audio/Music/menu_ljubomora.ogg",
 }
+# dB, so that all the songs are about equally loud (the one in level 3 is much quieter than the others)
+const LOUDNESS := {"menu": -2.0, "victory": -2.0, 2: -1.0, 3: 6.0, 5: 1.0}
 
 @export var volume_db: float = -8.0
 @export var fade_time: float = 0.8
 
 var _player: AudioStreamPlayer
-var _current_path := ""
+var _current_path := ""       # the song we want to hear
+var _playing_path := ""       # the song in the player (for a moment still the old one, while it fades out)
+var _current_volume := 0.0
+var _stopped_at := {}         # song -> where it stopped, so it goes on from there after the shop
+var _new_run := false
+var _tween: Tween
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS # keep playing while paused
 	_player = AudioStreamPlayer.new()
 	_player.volume_db = volume_db
+	_player.bus = &"Music"
 	_player.finished.connect(func(): _player.play()) # loop
 	add_child(_player)
 
@@ -48,22 +56,44 @@ func play_track(key) -> void:
 		push_warning("Music: track not found " + path)
 		return
 	_current_path = path
+	_current_volume = volume_db + LOUDNESS.get(key, 0.0)
 	var stream := load(path) as AudioStream
 	if stream is AudioStreamOggVorbis or stream is AudioStreamMP3:
 		stream.loop = true
-	var t := create_tween()
+	_new_tween()
 	if _player.playing:
-		t.tween_property(_player, "volume_db", -40.0, fade_time * 0.5)
-	t.tween_callback(func():
-		_player.stream = stream
-		_player.volume_db = -40.0
-		_player.play()
-	)
-	t.tween_property(_player, "volume_db", volume_db, fade_time * 0.5)
+		_tween.tween_property(_player, "volume_db", -40.0, fade_time * 0.5)
+	_tween.tween_callback(_switch_to.bind(path, stream))
+	_tween.tween_property(_player, "volume_db", _current_volume, fade_time * 0.5)
 
 
-func stop() -> void:
-	_current_path = ""
-	var t := create_tween()
-	t.tween_property(_player, "volume_db", -40.0, fade_time)
-	t.tween_callback(_player.stop)
+func _switch_to(path: String, stream: AudioStream) -> void:
+	if _playing_path != "" and not _new_run:
+		_stopped_at[_playing_path] = _player.get_playback_position()
+	_new_run = false
+	_playing_path = path
+	_player.stream = stream
+	_player.volume_db = -40.0
+	_player.play(_stopped_at.get(path, 0.0))
+
+
+# A new run: every song from its beginning again.
+func start_over() -> void:
+	_stopped_at.clear()
+	_new_run = true
+
+
+# Quieter for a moment, so an important sound can be heard.
+func duck(seconds: float) -> void:
+	if _playing_path != _current_path:
+		return # the songs are just changing, it's quiet anyway
+	_new_tween()
+	_tween.tween_property(_player, "volume_db", _current_volume - 14.0, 0.1)
+	_tween.tween_interval(seconds)
+	_tween.tween_property(_player, "volume_db", _current_volume, 0.6)
+
+
+func _new_tween() -> void:
+	if _tween:
+		_tween.kill()
+	_tween = create_tween()

@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bodlb8qofqn2s"
-path="res://.godot/imported/šrek.png-c817b97b508eae5aedf84916762a6c9f.ctex"
+uid="uid://dus060qnv47qt"
+path="res://.godot/imported/dedamrazova_kapa.png-286fd2e415fec564844e86779f8e7938.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://Assets/Images/Enemies/šrek.png"
-dest_files=["res://.godot/imported/šrek.png-c817b97b508eae5aedf84916762a6c9f.ctex"]
+source_file="res://Assets/Images/dedamrazova_kapa.png"
+dest_files=["res://.godot/imported/dedamrazova_kapa.png-286fd2e415fec564844e86779f8e7938.ctex"]
 
 [params]
 

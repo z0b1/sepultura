@@ -58,6 +58,8 @@ const PRODUCTS := [
 @onready var sprite: Sprite2D = $Sprite
 @onready var bubble: Label = $Bubble
 
+var _voice := preload("res://Script/Babble.gd").new()
+
 var current_hp := 400
 var target_node: Node2D
 var game_node_reference: Node2D
@@ -73,6 +75,7 @@ var _flash := 0.0
 var _beam_state := 0 # 0 none, 1 warning, 2 firing
 var _beam_dir := Vector2.DOWN
 var _beam_timer := 0.0
+var _beam_end := Vector2.ZERO  # where the laser stops: the first shelf or wall
 var _dead := false
 enum Move { BEHIND_COUNTER, JUMPING, ROAM, WINDUP, CHARGE }
 var _move := Move.BEHIND_COUNTER
@@ -91,6 +94,8 @@ var _knock := Vector2.ZERO
 func _ready() -> void:
 	add_to_group("enemies")
 	current_hp = max_hp
+	_voice.pitch_scale = 0.85 # she means it now
+	add_child(_voice)
 
 
 func set_target(node: Node2D) -> void:
@@ -101,6 +106,11 @@ func set_game_node_reference(node: Node2D) -> void:
 	game_node_reference = node
 
 
+func _talk(text: String) -> void:
+	bubble.text = text
+	_voice.say(text)
+
+
 func start_fight() -> void:
 	health_changed.emit(current_hp, max_hp)
 	_jump_over_counter()
@@ -109,7 +119,7 @@ func start_fight() -> void:
 # She hops over the counter (and over the queue) into the store.
 func _jump_over_counter() -> void:
 	_move = Move.JUMPING
-	bubble.text = "SAD ĆEŠ DA VIDIŠ!"
+	_talk("SAD ĆEŠ DA VIDIŠ!")
 	var saved_mask := collision_mask
 	collision_mask = 0
 	var start := global_position
@@ -126,8 +136,7 @@ func _jump_over_counter() -> void:
 		_move = Move.ROAM
 		_retarget = 0.0
 		active = true
-		if is_instance_valid(target_node) and target_node.has_method("_shake"):
-			target_node._shake(8.0)
+		_shake_screen(8.0)
 	)
 
 
@@ -147,7 +156,7 @@ func _physics_process(delta: float) -> void:
 	_yap_cd -= delta
 	if _yap_cd <= 0.0:
 		_yap_cd = 2.2
-		bubble.text = YAP_LINES.pick_random()
+		_talk(YAP_LINES.pick_random())
 
 	if not active or not is_instance_valid(target_node):
 		return
@@ -195,7 +204,7 @@ func _update_movement(delta: float) -> void:
 				if _charge_cd <= 0.0 and dist < 420.0:
 					_move = Move.WINDUP
 					_charge_timer = charge_windup
-					bubble.text = "S PUTA!"
+					_talk("S PUTA!")
 		Move.WINDUP:
 			_charge_timer -= delta
 			sprite.position.x = randf_range(-2.0, 2.0) # shaking with rage
@@ -289,6 +298,8 @@ func _throw_bla() -> void:
 
 
 func _update_beam(delta: float) -> void:
+	if _beam_state != 0:
+		_aim_beam()
 	match _beam_state:
 		0:
 			_beam_cd -= delta
@@ -296,7 +307,9 @@ func _update_beam(delta: float) -> void:
 				_beam_state = 1
 				_beam_timer = beam_warning_time
 				_beam_dir = _aim()
+				_aim_beam()
 				bubble.text = "BIP!"
+				GameState.sfx.play("beep")
 		1:
 			_beam_timer -= delta
 			if _beam_timer <= 0.0:
@@ -310,11 +323,19 @@ func _update_beam(delta: float) -> void:
 				_beam_cd = beam_interval * (0.7 if phase >= 3 else 1.0)
 
 
+# Shelves stop the laser, so the ones in the arena are good for hiding.
+func _aim_beam() -> void:
+	_beam_end = global_position + _beam_dir * beam_length
+	var query := PhysicsRayQueryParameters2D.create(global_position, _beam_end, 1 << 4)
+	var hit := get_world_2d().direct_space_state.intersect_ray(query)
+	if not hit.is_empty():
+		_beam_end = hit.position
+
+
 func _fire_beam() -> void:
-	var a := global_position
-	var b := global_position + _beam_dir * beam_length
+	GameState.sfx.play("laser")
 	var p := target_node.global_position
-	var closest := Geometry2D.get_closest_point_to_segment(p, a, b)
+	var closest := Geometry2D.get_closest_point_to_segment(p, global_position, _beam_end)
 	if closest.distance_to(p) <= beam_width and target_node.has_method("take_damage"):
 		target_node.take_damage(beam_damage)
 		if target_node.has_method("apply_knockback"):
@@ -331,12 +352,13 @@ func _update_shove(delta: float, dist: float) -> void:
 			_do_shove()
 	elif _shove_cd <= 0.0 and dist < shove_radius and _move == Move.ROAM:
 		_shove_t = shove_windup
-		bubble.text = ["NE GURAJ SE!", "ODMAKNI SE!", "IMA RED!"].pick_random()
+		_talk(["NE GURAJ SE!", "ODMAKNI SE!", "IMA RED!"].pick_random())
 		_yap_cd = 1.5
 
 
 func _do_shove() -> void:
 	queue_redraw()
+	GameState.sfx.play("shove")
 	_shove_cd = shove_cooldown * (0.75 if phase >= 3 else 1.0)
 	var to_player := target_node.global_position - global_position
 	if to_player.length() <= shove_radius * 1.15:
@@ -348,8 +370,12 @@ func _do_shove() -> void:
 	for c in get_tree().get_nodes_in_group("player_projectiles"): # swats cans away too
 		if is_instance_valid(c) and c.global_position.distance_to(global_position) <= shove_radius:
 			c.queue_free()
-	if game_node_reference and game_node_reference.has_method("shake"):
-		game_node_reference.shake(6.0)
+	_shake_screen(6.0)
+
+
+func _shake_screen(amount: float) -> void:
+	if is_instance_valid(target_node) and "shake" in target_node:
+		target_node.shake = maxf(target_node.shake, amount)
 
 
 func _draw() -> void:
@@ -362,10 +388,10 @@ func _draw() -> void:
 		draw_line(Vector2.ZERO, (target_node.global_position - global_position).normalized() * 90.0, Color(1, 0.3, 0.1, 0.6), 6.0)
 	if _beam_state == 1:
 		var alpha := 0.35 + 0.35 * sin(Time.get_ticks_msec() / 40.0)
-		draw_line(Vector2.ZERO, _beam_dir * beam_length, Color(1, 0, 0, alpha), 2.0)
+		draw_line(Vector2.ZERO, to_local(_beam_end), Color(1, 0, 0, alpha), 2.0)
 	elif _beam_state == 2:
-		draw_line(Vector2.ZERO, _beam_dir * beam_length, Color(1, 0.15, 0.15, 0.9), beam_width)
-		draw_line(Vector2.ZERO, _beam_dir * beam_length, Color(1, 1, 1, 0.9), 4.0)
+		draw_line(Vector2.ZERO, to_local(_beam_end), Color(1, 0.15, 0.15, 0.9), beam_width)
+		draw_line(Vector2.ZERO, to_local(_beam_end), Color(1, 1, 1, 0.9), 4.0)
 
 
 func apply_knockback(force: Vector2) -> void:
@@ -385,7 +411,7 @@ func take_damage(amount: int) -> void:
 	var new_phase := 1 if ratio > 0.66 else (2 if ratio > 0.33 else 3)
 	if new_phase != phase:
 		phase = new_phase
-		bubble.text = "SAD SI GOTOV!" if phase == 3 else "E, SAD STVARNO!"
+		_talk("SAD SI GOTOV!" if phase == 3 else "E, SAD STVARNO!")
 		if game_node_reference and game_node_reference.has_method("spawn_pickup"):
 			game_node_reference.spawn_pickup(global_position + Vector2(-30, 20), "pivo") # one heal per phase
 			if game_node_reference.has_method("spawn_coins"):
@@ -403,8 +429,9 @@ func _die() -> void:
 	_move = Move.ROAM
 	velocity = Vector2.ZERO
 	_beam_state = 0
+	_shove_t = 0.0
 	queue_redraw()
-	bubble.text = "...dobro, izvolite..."
+	_talk("...dobro, izvolite...")
 	$Collision.set_deferred("disabled", true)
 	var t := create_tween()
 	t.tween_property(sprite, "modulate", Color(1, 1, 1, 0.3), 1.0)

@@ -7,13 +7,14 @@ const CONTROLS := [
 	["W A S D", "kretanje"],
 	["MIŠ", "nišan"],
 	["LEVI KLIK", "baci limenku"],
-	["R", "novi šestopak (6 limenki)"],
+	["R", "novi šestopak"],
 	["DESNI KLIK", "mućkana limenka"],
 	["SPACE", "trk"],
 ]
 
 var resume_button: Button
 var _controls_box: VBoxContainer
+var _settings: Control
 
 
 func _ready() -> void:
@@ -69,6 +70,11 @@ func _build() -> void:
 	row.add_child(buttons)
 	resume_button = _button("Nastavi", hide_pause_menu)
 	buttons.add_child(resume_button)
+	var settings_button := _button("Podešavanja", func():
+		col.hide()
+		_settings.open()
+	)
+	buttons.add_child(settings_button)
 	buttons.add_child(_button("Glavni meni", GameState.go_to_menu))
 	buttons.add_child(_button("Izađi iz igre", func(): get_tree().quit()))
 
@@ -77,6 +83,13 @@ func _build() -> void:
 	_controls_box = VBoxContainer.new()
 	_controls_box.add_theme_constant_override("separation", 8)
 	card.add_child(_controls_box)
+
+	_settings = preload("res://Script/SettingsPanel.gd").new()
+	center.add_child(_settings)
+	_settings.closed.connect(func():
+		col.show()
+		settings_button.grab_focus()
+	)
 
 
 func _fill_controls() -> void:

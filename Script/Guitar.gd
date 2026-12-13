@@ -30,6 +30,7 @@ func setup(owner_player: Node2D, level: int) -> void:
 func _ready() -> void:
 	position = Vector2(0, -8)
 	z_index = 3
+	visible = false
 	var sprite := Sprite2D.new()
 	sprite.texture = TEXTURE
 	sprite.scale = Vector2.ONE * (LENGTH / TEXTURE.get_width())
@@ -43,6 +44,8 @@ func _physics_process(delta: float) -> void:
 		return
 	cycle_time = fmod(cycle_time + delta, ACTIVE_TIME + REST_TIME)
 	var resting := cycle_time > ACTIVE_TIME
+	if not resting and not visible: # it starts spinning
+		GameState.sfx.play("guitar")
 	visible = not resting
 	if resting:
 		return

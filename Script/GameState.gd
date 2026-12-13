@@ -7,7 +7,6 @@ const LEVEL_SCENE := "res://Scenes/Level.tscn"
 const MENU_SCENE := "res://Scenes/MainMenu.tscn"
 const VICTORY_SCENE := "res://Scenes/Victory.tscn"
 const SHOP_SCENE := "res://Scenes/Shop.tscn"
-const SAVE_PATH := "user://sepultura_save.cfg"
 const EndlessWaves := preload("res://Script/EndlessWaves.gd")
 const ENDLESS_SHOP_TIME := 20.0 # seconds in the shop between two waves
 const UI_THEME := "res://Assets/UI/sepultura_theme.tres" # fonts, buttons, panels (Script/Tools/build_theme.gd)
@@ -22,6 +21,26 @@ const ABILITIES := [
 		"desc": "Dva trka zaredom umesto jednog."},
 	{"id": "rakija", "unlock_after": 4, "name": "Rakija", "key": "Q",
 		"desc": "+15 HP i 6 sekundi duplog udarca."},
+]
+
+# Shop upgrades. Every level costs "step" more than the one before; "max" is the highest level.
+# What they do is in Player_Drunk._apply_upgrades().
+# "attack" and "defense": how much tougher the enemies get for every level you buy (see dynamic difficulty below).
+const UPGRADES := [
+	{"id": "limenka", "name": "Jača limenka", "desc": "+2 štete po limenci", "max": 5,
+		"price": 12, "step": 8, "attack": 0.10, "icon": "res://Assets/Images/Entities/piva.png"},
+	{"id": "ruka", "name": "Brza ruka", "desc": "+1 limenka u šestopaku, brže punjenje i bacanje", "max": 4,
+		"price": 15, "step": 10, "attack": 0.05, "icon": "res://Assets/Images/Player/macaSaPivom.png"},
+	{"id": "stomak", "name": "Pivski stomak", "desc": "+10 maks. HP", "max": 5,
+		"price": 12, "step": 8, "defense": 0.05, "icon": "res://Assets/Images/Player/maca2.png"},
+	{"id": "mucanje", "name": "Jače mućkanje", "desc": "Mućkana limenka: +10 štete, brže se puni", "max": 3,
+		"price": 18, "step": 12, "attack": 0.05, "icon": "res://Assets/Images/Entities/piva.png"},
+	{"id": "kesa", "name": "Kesa sa sobom", "desc": "Počni nivo sa još jednom kesom (blok udarca)", "max": 3,
+		"price": 20, "step": 10, "defense": 0.05, "icon": "res://Assets/Images/Drops/Powerup_Shield.png"},
+	{"id": "magnet", "name": "Magnet za pare", "desc": "Pare ti prilaze iz daljeg", "max": 2,
+		"price": 10, "step": 10, "icon": "res://Assets/Images/Entities/novac.png"},
+	{"id": "gitara", "name": "Gitara", "desc": "Vrti se oko tebe i udara sve redom. Svaki nivo: jače i brže", "max": 3,
+		"price": 30, "step": 20, "attack": 0.08, "icon": "res://Assets/Images/Entities/gitara.png"},
 ]
 
 # Player skins, bought in the shop. Each one has a buff and a nerf (see Player_Drunk._apply_skin).
@@ -39,16 +58,34 @@ const SKINS := [
 		"mods": {"hp": -15, "speed": 1.2, "fire": 0.85}},
 ]
 
-# Accessories, bought in the "Dodaci" tab of the shop. Only for looks, and you can wear all of them at once.
-# "region" crops the picture to the drawn part. Where they sit on the character: Script/Accessories.gd
+# Accessories, bought in the "Dodaci" tab of the shop. Only for looks, and yours forever.
+# "slot": where it goes. One thing per slot, so a new hat takes off the old one.
+# "region" crops the picture to the drawn part, "smooth" is for big pictures that get smaller.
+# Where they sit on the character: Script/Accessories.gd
 const ACCESSORIES := [
-	{"id": "masnica", "name": "Mašnica", "desc": "Za svečane kupovine", "price": 10,
+	{"id": "masnica", "slot": "hair", "name": "Mašnica", "desc": "Za svečane kupovine", "price": 10,
 		"icon": "res://Assets/Images/Entities/masnica.png", "region": Rect2(29, 36, 17, 13)},
-	{"id": "naocare", "name": "Naočare", "desc": "Niko ne vidi da si pijan", "price": 15,
+	{"id": "naocare", "slot": "face", "name": "Naočare", "desc": "Niko ne vidi da si pijan", "price": 15,
 		"icon": "res://Assets/Images/Entities/naocare.png", "region": Rect2(40, 29, 24, 5)},
-	{"id": "kruna", "name": "Kruna", "desc": "Kralj reda na kasi", "price": 25,
+	{"id": "srce_naocare", "slot": "face", "name": "Srce naočare", "desc": "Zaljubljen u pivo", "price": 20,
+		"icon": "res://Assets/Images/srce_naocare.png", "region": Rect2(27, 19, 33, 16)},
+	{"id": "kruna", "slot": "head", "name": "Kruna", "desc": "Kralj reda na kasi", "price": 25,
 		"icon": "res://Assets/Images/Entities/kruna.png", "region": Rect2(20, 52, 26, 16)},
+	{"id": "akademska_kapa", "slot": "head", "name": "Akademska kapa", "desc": "Master iz čekanja u redu", "price": 25,
+		"icon": "res://Assets/Images/akademska_kapa.png", "region": Rect2(18, 17, 36, 30)},
+	{"id": "dedamrazova_kapa", "slot": "head", "name": "Kapa Deda Mraza", "desc": "Ho ho hoću pivo", "price": 20,
+		"icon": "res://Assets/Images/dedamrazova_kapa.png", "region": Rect2(34, 15, 21, 18)},
+	{"id": "sluske", "slot": "ears", "name": "Sluške", "desc": "Da ne čuješ kasirku", "price": 20,
+		"icon": "res://Assets/Images/sluske.png", "region": Rect2(36, 29, 25, 18)},
+	{"id": "marlboro", "slot": "hand", "name": "Marlboro", "desc": "Jedan crveni, molim", "price": 15, "smooth": true,
+		"icon": "res://Assets/Images/marlboro.png", "region": Rect2(21, 18, 45, 66)},
+	{"id": "monster", "slot": "hand", "name": "Monster", "desc": "Da ne zaspiš u redu", "price": 15,
+		"icon": "res://Assets/Images/monster.png", "region": Rect2(44, 22, 11, 20)},
 ]
+const ACCESSORY_SLOTS := {"hair": "u kosu", "face": "na lice", "head": "na glavu", "ears": "na uši", "hand": "u ruku"}
+
+# Level select: about the pare you would have earned by that level (index = level - 1).
+const PRACTICE_MONEY := [0, 25, 60, 115, 185]
 
 # Extra key bindings, added here too in case project.godot gets overwritten by the editor.
 const EXTRA_ACTIONS := {
@@ -58,13 +95,14 @@ const EXTRA_ACTIONS := {
 	"reload": KEY_R,
 }
 
+var save_path := "user://sepultura_save.cfg" # the smoke test uses its own file
 var current_level: int = 1
 var money: int = 0              # "pare", spent in the shop between levels
 var upgrades: Dictionary = {}   # shop upgrade id -> how many times bought
 var highest_level: int = 1      # for level select
 var owned_skins: Array = ["maca"] # skins bought this run (every run starts with only maca)
 var skin: String = "maca"         # the one you play as
-var owned_accessories: Array = []  # accessories bought this run
+var owned_accessories: Array = []  # accessories you bought, yours forever
 var worn_accessories: Array = []   # the ones you have on
 var run_seed: int = randi()      # decides the random shops of this run (see map_seed)
 var _level_start_money := 0     # money you had when the level started (lost on retry)
@@ -86,15 +124,21 @@ var kills := 0                  # this run
 var best_kills := 0             # high score
 var best_wave := 0              # the wave you reached in the high score run
 var kills_record := false       # this run has beaten the old high score
-var music: Node # Music.gd, lives under GameState so it keeps playing between scenes
+
+# these live under GameState, so they keep going between scenes
+var music: Node    # Music.gd
+var sfx: Node      # Sfx.gd
+var settings: Node # Settings.gd
 
 
 func _ready() -> void:
+	settings = _add_helper(preload("res://Script/Settings.gd"), "Settings")
 	load_game()
+	settings.apply()
 	_apply_ui_theme()
-	music = preload("res://Script/Music.gd").new()
-	music.name = "Music"
-	add_child(music)
+	music = _add_helper(preload("res://Script/Music.gd"), "Music")
+	sfx = _add_helper(preload("res://Script/Sfx.gd"), "Sfx")
+	get_tree().node_added.connect(_on_node_added)
 	for action in EXTRA_ACTIONS:
 		if not InputMap.has_action(action):
 			InputMap.add_action(action)
@@ -107,6 +151,23 @@ func _ready() -> void:
 	var space := InputEventKey.new()
 	space.physical_keycode = KEY_SPACE
 	InputMap.action_add_event("ability_dash", space)
+
+
+func _add_helper(script: GDScript, helper_name: String) -> Node:
+	var node: Node = script.new()
+	node.name = helper_name
+	add_child(node)
+	return node
+
+
+# Every button in the game clicks.
+func _on_node_added(node: Node) -> void:
+	if node is BaseButton and not node.pressed.is_connected(_click):
+		node.pressed.connect(_click)
+
+
+func _click() -> void:
+	sfx.play("click")
 
 
 # The theme is the project theme (gui/theme/custom). If the editor ever drops that setting,
@@ -168,6 +229,7 @@ func get_level_data() -> LevelData:
 	data.shopper_hp = roundi(data.shopper_hp * enemy_hp_mult())
 	data.boss_hp = roundi(data.boss_hp * enemy_hp_mult())
 	data.throw_damage = roundi(data.throw_damage * enemy_damage_mult())
+	data.melee_damage = roundi(data.melee_damage * enemy_damage_mult())
 	data.throw_interval = data.throw_interval / enemy_aggression_mult()
 	if data.patience > 0.0:
 		data.patience = data.patience / enemy_aggression_mult()
@@ -181,27 +243,26 @@ func get_level_data() -> LevelData:
 #    defense upgrades (and a tanky skin) make their hits hurt more.
 #  * form: how you have been playing. Clear a level with lots of HP left and the next one gets
 #    harder (more HP, faster throwing, less patience); die and it eases off a bit.
-const ATTACK_WEIGHTS := {"limenka": 0.10, "ruka": 0.07, "mucanje": 0.05, "gitara": 0.08}
-const DEFENSE_WEIGHTS := {"stomak": 0.05, "kesa": 0.05}
 const FORM_MIN := -0.3
 const FORM_MAX := 0.6
 
-func _weighted(weights: Dictionary) -> float:
+# kind: "attack" or "defense", see UPGRADES.
+func _power(kind: String) -> float:
 	var total := 0.0
-	for id in weights:
-		total += weights[id] * upgrade_level(id)
+	for u in UPGRADES:
+		total += float(u.get(kind, 0.0)) * upgrade_level(u.id)
 	return total
 
 
-# Skin HP counts as defense too (kapibara +30 HP is like two stomach upgrades).
+# Skin HP counts as defense too (kapibara +20 HP is like two stomach upgrades).
 func _defense_power() -> float:
 	var skin_hp := float(skin_data().mods.get("hp", 0))
-	return _weighted(DEFENSE_WEIGHTS) + maxf(skin_hp, 0.0) / 10.0 * 0.06
+	return _power("defense") + maxf(skin_hp, 0.0) / 10.0 * 0.06
 
 
 # Everything maxed and in top form: HP x~2.9, damage x~1.9, throwing ~1.5x faster.
 func enemy_hp_mult() -> float:
-	return (1.0 + _weighted(ATTACK_WEIGHTS)) * (1.0 + form * 0.5)
+	return (1.0 + _power("attack")) * (1.0 + form * 0.5)
 
 
 func enemy_damage_mult() -> float:
@@ -210,7 +271,7 @@ func enemy_damage_mult() -> float:
 
 # Throw rate and impatience: mostly form, a little bit of power.
 func enemy_aggression_mult() -> float:
-	return clampf(1.0 + form * 0.6 + _weighted(ATTACK_WEIGHTS) * 0.15, 0.75, 1.6)
+	return clampf(1.0 + form * 0.6 + _power("attack") * 0.15, 0.75, 1.6)
 
 
 # One number for the HUD: 1.0 is the game as designed.
@@ -250,6 +311,8 @@ func difficulty_text() -> String:
 
 # Called by the Level when the queue (or the boss) is beaten.
 func on_level_cleared(hp_fraction: float) -> void:
+	if endless: # the same waves for everyone, see EndlessWaves.gd
+		return
 	var change := -0.05
 	if hp_fraction >= 0.7:
 		change = 0.15     # barely scratched: step it up
@@ -269,17 +332,16 @@ func is_last_level() -> bool:
 	return not endless and current_level >= LEVEL_COUNT
 
 
-# Every run starts from zero: no money, upgrades, skins, accessories or powers (unlocked levels stay).
+# Every run starts from zero: no money, upgrades, skins or powers (unlocked levels and accessories stay).
 func _reset_run() -> void:
 	money = 0
 	upgrades = {}
 	owned_skins = ["maca"]
 	skin = "maca"
-	owned_accessories = []
-	worn_accessories = []
 	run_abilities = []
 	form = 0.0
 	run_seed = randi()
+	music.start_over()
 	endless = false
 	kills = 0
 	kills_record = false
@@ -295,14 +357,19 @@ func start_game() -> void:
 	_change_scene(LEVEL_SCENE)
 
 
-# Level select: a practice run from any level you have reached, also from zero.
+# Level select: a practice run from any level you have reached, with the powers and about the money
+# you would have by then. It starts in the shop, so you can spend it.
 func start_level(level: int) -> void:
 	current_level = clampi(level, 1, mini(highest_level, LEVEL_COUNT))
 	_reset_run()
+	money = PRACTICE_MONEY[current_level - 1]
+	for a in ABILITIES:
+		if a.unlock_after < current_level:
+			run_abilities.append(a.id)
 	run_time = 0.0
 	run_active = true
 	run_official = false # practice: the timer runs but it can't set a record
-	_change_scene(LEVEL_SCENE)
+	_change_scene(LEVEL_SCENE if current_level == 1 else SHOP_SCENE)
 
 
 # Endless mode: wave after wave until they throw you out. Also starts from zero.
@@ -453,7 +520,7 @@ func buy_accessory(id: String) -> bool:
 	for a in ACCESSORIES:
 		if a.id == id and not owns_accessory(id) and spend_money(int(a.price)):
 			owned_accessories.append(id)
-			worn_accessories.append(id)
+			_put_on(id)
 			save_game()
 			return true
 	return false
@@ -465,8 +532,20 @@ func toggle_accessory(id: String) -> void:
 	if wears_accessory(id):
 		worn_accessories.erase(id)
 	else:
-		worn_accessories.append(id)
+		_put_on(id)
 	save_game()
+
+
+# Takes off whatever was in the same place.
+func _put_on(id: String) -> void:
+	var slot := ""
+	for a in ACCESSORIES:
+		if a.id == id:
+			slot = a.slot
+	for a in ACCESSORIES:
+		if a.slot == slot:
+			worn_accessories.erase(a.id)
+	worn_accessories.append(id)
 
 
 # --- save file ---
@@ -482,13 +561,15 @@ func save_game() -> void:
 	cfg.set_value("progress", "best_time", best_time)
 	cfg.set_value("progress", "best_kills", best_kills)
 	cfg.set_value("progress", "best_wave", best_wave)
-	cfg.save(SAVE_PATH)
+	settings.write(cfg)
+	cfg.save(save_path)
 
 
 func load_game() -> void:
 	var cfg := ConfigFile.new()
-	if cfg.load(SAVE_PATH) != OK:
+	if cfg.load(save_path) != OK:
 		return
+	settings.read(cfg)
 	highest_level = int(cfg.get_value("progress", "highest_level", 1))
 	money = int(cfg.get_value("progress", "money", 0))
 	upgrades = cfg.get_value("progress", "upgrades", {})

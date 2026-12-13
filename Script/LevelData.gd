@@ -12,6 +12,7 @@ extends Resource
 @export var shopper_speed: float = 70.0
 @export var aggro_range: float = 240.0      # na kojoj razdaljini se kupci naljute sami od sebe
 @export_range(0.0, 1.0) var chaser_ratio: float = 0.0  # deo kupaca koji odmah izadje iz reda i juri te
+@export var melee_damage: int = 8           # koliko boli kad te udare izbliza
 @export var patience: float = 6.0           # posle koliko sekundi ljut kupac napusti red i krene na tebe (0 = nikad)
 
 @export_group("What they throw at you")

@@ -20,11 +20,14 @@ const YAP_LINES := [
 @onready var bubble: Label = $Bubble
 @onready var sprite: Sprite2D = $Sprite
 
+var _voice := preload("res://Script/Babble.gd").new()
+
 var _done := false
 var _vip_timer := 0.0
 
 
 func _ready() -> void:
+	add_child(_voice)
 	_next_line()
 	var t := Timer.new()
 	t.wait_time = yap_interval
@@ -40,7 +43,12 @@ func _process(_delta: float) -> void:
 func _next_line() -> void:
 	if _done or _vip_timer > 0.0:
 		return
-	bubble.text = YAP_LINES.pick_random()
+	_talk(YAP_LINES.pick_random())
+
+
+func _talk(text: String) -> void:
+	bubble.text = text
+	_voice.say(text)
 
 
 # Easter egg: the VIP gets served instantly.
@@ -48,7 +56,7 @@ func serve_vip(duration: float) -> void:
 	if _done:
 		return
 	_vip_timer = duration
-	bubble.text = "Izvolite, izvolite! Za vas odmah!"
+	_talk("Izvolite, izvolite! Za vas odmah!")
 	bubble.modulate = Color(1, 0.95, 0.6)
 	get_tree().create_timer(duration).timeout.connect(func():
 		_vip_timer = 0.0
@@ -61,5 +69,5 @@ func serve_vip(duration: float) -> void:
 # Called when the queue is cleared.
 func call_next() -> void:
 	_done = true
-	bubble.text = "Izvolite, sledeći!"
+	_talk("Izvolite, sledeći!")
 	bubble.modulate = Color(0.6, 1, 0.6)

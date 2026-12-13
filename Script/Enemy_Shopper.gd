@@ -1,5 +1,5 @@
 # Enemy_Shopper.gd
-# A person standing in line. Built on the kit's Enemy_Shooter/Grunt pattern.
+# A person standing in line.
 #   QUEUED  -> stands in its queue slot and minds its own business
 #   ANGRY   -> stays in the slot (won't give up its place!) and throws the level's item at you
 #              until it loses patience and leaves the line
@@ -20,7 +20,6 @@ const ANGRY_LINES := [
 
 @export var item_scene: PackedScene = preload("res://Scenes/Projectile_ShopItem.tscn")
 @export var ExplosionScene: PackedScene = preload("res://Scenes/FX_Enemy_DeathExplosion.tscn")
-@export var melee_damage: int = 8
 @export var melee_range: float = 34.0
 @export var melee_cooldown: float = 0.9
 @export var throw_range: float = 460.0
@@ -29,13 +28,12 @@ const ANGRY_LINES := [
 @export var lunge_windup: float = 0.32
 @export var lunge_time: float = 0.3
 @export var lunge_cooldown: float = 2.2
-@export var score_value: int = 100
 # Each shopper picks one of these at random. Add more enemy sprites here (or in the Inspector).
 @export var looks: Array[Texture2D] = [
 	preload("res://Assets/Images/Enemies/minion.png"),
 	preload("res://Assets/Images/Enemies/mario.png"),
 	preload("res://Assets/Images/Enemies/patrik.png"),
-	preload("res://Assets/Images/Enemies/šrek.png"),
+	preload("res://Assets/Images/Enemies/srek.png"),
 ]
 
 @onready var sprite: Sprite2D = $Sprite
@@ -64,7 +62,6 @@ var _lunge := 0.0
 var _lunge_dir := Vector2.ZERO
 var _walk_dir := Vector2.ZERO
 var _repath := 0.0
-var _mood_text := ""
 
 
 func _ready() -> void:
@@ -74,6 +71,7 @@ func _ready() -> void:
 	sprite.flip_h = randf() < 0.5
 	_throw_cd = randf_range(0.3, 1.0)
 	_lunge_cd = randf_range(0.3, 1.2)
+	_melee_cd = 0.6 # no punch in the first moment after walking in
 
 
 func setup(level_data: LevelData, chaser: bool) -> void:
@@ -118,10 +116,7 @@ func _physics_process(delta: float) -> void:
 
 	match state:
 		State.QUEUED, State.ANGRY:
-			# walk to (or stay on) our place in line
-			var to_slot := slot_pos - global_position
-			if to_slot.length() > 3.0:
-				desired = to_slot.normalized() * speed * 1.3
+			desired = _walk_to_slot(delta)
 			if state == State.QUEUED and has_target and dist < aggro_range:
 				get_angry()
 			if state == State.ANGRY and has_target and dist < throw_range and _throw_cd <= 0.0:
@@ -163,6 +158,27 @@ func _draw() -> void:
 		draw_string(font, Vector2(-4, -48), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 0.2, 0.2))
 
 
+# Walk to (or stay on) our place in line.
+func _walk_to_slot(delta: float) -> Vector2:
+	var dist := global_position.distance_to(slot_pos)
+	if dist <= 3.0:
+		return Vector2.ZERO
+	_repath -= delta
+	if dist < 40.0: # the next place in line, nothing in the way
+		_walk_dir = global_position.direction_to(slot_pos)
+	elif _repath <= 0.0:
+		_repath = randf_range(0.12, 0.2)
+		_walk_dir = _path_direction(slot_pos)
+	return _walk_dir * speed * 1.3
+
+
+# Which way to go to get there, around the shelves.
+func _path_direction(to: Vector2) -> Vector2:
+	if game_node_reference and "map" in game_node_reference:
+		return game_node_reference.map.walk_direction(global_position, to)
+	return global_position.direction_to(to)
+
+
 func _chase(delta: float, dist: float) -> Vector2:
 	if dist <= melee_range and _melee_cd <= 0.0 and _windup <= 0.0:
 		_lunge = 0.0
@@ -180,6 +196,7 @@ func _chase(delta: float, dist: float) -> Vector2:
 	if dist < lunge_range and _lunge_cd <= 0.0 and _can_see_target():
 		_lunge_cd = lunge_cooldown * randf_range(0.8, 1.3)
 		_windup = lunge_windup
+		GameState.sfx.play("lunge")
 		return Vector2.ZERO
 	if _throw_cd <= 0.0 and dist > lunge_range and dist < throw_range and _can_see_target():
 		_throw_item()
@@ -187,9 +204,7 @@ func _chase(delta: float, dist: float) -> Vector2:
 	_repath -= delta
 	if _repath <= 0.0:
 		_repath = randf_range(0.12, 0.2)
-		_walk_dir = global_position.direction_to(target_node.global_position)
-		if game_node_reference and "map" in game_node_reference:
-			_walk_dir = game_node_reference.map.walk_direction(global_position, target_node.global_position)
+		_walk_dir = _path_direction(target_node.global_position)
 		# don't all stand on the same spot
 		var push := Vector2.ZERO
 		for e in get_tree().get_nodes_in_group("enemies"):
@@ -214,6 +229,7 @@ func get_angry() -> void:
 	if state != State.QUEUED:
 		return
 	_say(ANGRY_LINES.pick_random())
+	GameState.sfx.play("angry")
 	if is_chaser:
 		_start_chasing()
 	else:
@@ -241,7 +257,7 @@ func _throw_item() -> void:
 func _melee() -> void:
 	_melee_cd = melee_cooldown
 	if target_node.has_method("take_damage"):
-		target_node.take_damage(melee_damage)
+		target_node.take_damage(data.melee_damage)
 	if target_node.has_method("apply_knockback"):
 		target_node.apply_knockback((target_node.global_position - global_position).normalized() * 260.0)
 	knockback_velocity = (global_position - target_node.global_position).normalized() * 200.0
@@ -255,8 +271,7 @@ func take_damage(amount: int) -> void:
 	if state == State.DEAD:
 		return
 	current_hp -= amount
-	if game_node_reference and game_node_reference.has_method("play_sfx"):
-		game_node_reference.play_sfx("hit")
+	GameState.sfx.play("hit")
 	_flash = 0.12
 	if game_node_reference and game_node_reference.has_method("spawn_floating_text"):
 		game_node_reference.spawn_floating_text(global_position + Vector2(0, -20), "-%d" % amount, Color(1, 0.9, 0.3))
@@ -272,12 +287,13 @@ func take_damage(amount: int) -> void:
 
 func _die() -> void:
 	state = State.DEAD
+	GameState.sfx.play("knockout")
 	if ExplosionScene:
 		var fx := ExplosionScene.instantiate()
 		fx.global_position = global_position
 		get_parent().add_child(fx)
 	if game_node_reference and game_node_reference.has_method("notify_enemy_destroyed"):
-		game_node_reference.notify_enemy_destroyed(score_value)
+		game_node_reference.notify_enemy_destroyed()
 	died.emit(self)
 	hide()
 	$Collision.set_deferred("disabled", true)

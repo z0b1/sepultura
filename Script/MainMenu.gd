@@ -19,6 +19,7 @@ func _ready() -> void:
 		_use_logo()
 		_build_endless_button()
 		_build_level_select() # skins are bought in the shop during a run, every run starts as maca
+		_build_settings_button()
 	_add_time_line()
 
 
@@ -64,6 +65,7 @@ func _add_time_line() -> void:
 		if GameState.best_kills > 0:
 			records.append("BESKONAČNI RED  %d ubijenih, talas %d" % [GameState.best_kills, GameState.best_wave])
 		if records.is_empty():
+			l.free() # nothing to show yet
 			return
 		l.add_theme_font_size_override("font_size", 18)
 		l.text = "\n".join(records)
@@ -104,6 +106,33 @@ func _build_endless_button() -> void:
 	vbox.move_child(_mode_row, $Center/VBox/QuitButton.get_index())
 
 
+# --- settings ---
+func _build_settings_button() -> void:
+	var btn := Button.new()
+	btn.text = "Podešavanja"
+	var quit: Button = $Center/VBox/QuitButton
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 12)
+	$Center/VBox.add_child(row)
+	row.add_child(btn)
+	quit.reparent(row)
+	for b in [btn, quit]:
+		b.custom_minimum_size = Vector2(270, 0)
+		b.add_theme_font_size_override("font_size", 22)
+
+	var panel := preload("res://Script/SettingsPanel.gd").new()
+	$Center.add_child(panel)
+	btn.pressed.connect(func():
+		$Center/VBox.hide()
+		panel.open()
+	)
+	panel.closed.connect(func():
+		$Center/VBox.show()
+		btn.grab_focus()
+	)
+
+
 # --- level select ---
 var _level_box: HBoxContainer
 
@@ -138,31 +167,9 @@ func _build_level_select() -> void:
 	)
 
 
-# --- skin picker: cycles through the skins you already bought in the shop ---
-func _build_skin_button() -> void:
-	var vbox: VBoxContainer = $Center/VBox
-	var btn := Button.new()
-	btn.custom_minimum_size = Vector2(280, 0)
-	btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	btn.add_theme_font_size_override("font_size", 22)
-	vbox.add_child(btn)
-	vbox.move_child(btn, $Center/VBox/QuitButton.get_index())
-	var refresh := func():
-		var data := GameState.skin_data()
-		btn.text = "Lik: %s" % data.name
-		btn.tooltip_text = "%s\n%s" % [data.buff, data.nerf]
-	refresh.call()
-	btn.disabled = GameState.owned_skins.size() < 2
-	btn.pressed.connect(func():
-		var i := GameState.owned_skins.find(GameState.skin)
-		GameState.select_skin(GameState.owned_skins[(i + 1) % GameState.owned_skins.size()])
-		refresh.call()
-		_update_hero()
-	)
-
-
 # --- decoration: shop floor, Maxi stripes, your character and the yapping cashier ---
-var _hero: TextureRect
+const CharacterView := preload("res://Script/CharacterView.gd")
+var _hero: Control
 var _logo: TextureRect
 var _cashier: TextureRect
 var _time := 0.0
@@ -187,11 +194,14 @@ func _decorate() -> void:
 	add_child(floor_tiles)
 	move_child(floor_tiles, $Background.get_index() + 1)
 
-	_hero = _side_picture(Vector2(60, 0), Vector2(220, 220))
-	_update_hero()
-	_cashier = _side_picture(Vector2(-280, 0), Vector2(220, 220))
+	_hero = CharacterView.new()
+	_place_at_side(_hero, Vector2(60, 0), Vector2(220, 220))
+	_cashier = TextureRect.new()
+	_cashier.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_cashier.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_cashier.texture = load("res://Assets/Images/Enemies/kasirka.png")
 	_cashier.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	_place_at_side(_cashier, Vector2(-280, 0), Vector2(220, 220))
 	var bubble := Label.new()
 	bubble.text = "...i onda ja\nnjoj kažem..."
 	bubble.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -207,11 +217,8 @@ func _decorate() -> void:
 	_cashier.add_child(bubble)
 
 
-# A big picture at the left (offset.x > 0) or right (offset.x < 0) edge, vertically centered.
-func _side_picture(offset: Vector2, size: Vector2) -> TextureRect:
-	var r := TextureRect.new()
-	r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	r.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+# Puts a big picture at the left (offset.x > 0) or right (offset.x < 0) edge, vertically centered.
+func _place_at_side(r: Control, offset: Vector2, size: Vector2) -> void:
 	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var right := offset.x < 0.0
 	r.anchor_left = 1.0 if right else 0.0
@@ -224,22 +231,6 @@ func _side_picture(offset: Vector2, size: Vector2) -> TextureRect:
 	r.offset_bottom = size.y / 2.0 + 60.0
 	r.pivot_offset = size / 2.0
 	add_child(r)
-	return r
-
-
-func _update_hero() -> void:
-	if _hero == null:
-		return
-	var data := GameState.skin_data()
-	if data.has("texture"):
-		var atlas := AtlasTexture.new()
-		atlas.atlas = load(data.texture)
-		atlas.region = data.region
-		_hero.texture = atlas
-		_hero.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	else:
-		_hero.texture = load("res://Assets/Images/Player/macaSaPivom.png")
-		_hero.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 
 
 func _process(delta: float) -> void:

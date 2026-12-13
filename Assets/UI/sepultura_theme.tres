@@ -1,7 +1,7 @@
-[gd_resource type="Theme" format=3]
+[gd_resource type="Theme" format=3 uid="uid://cldeiqp8815ec"]
 
-[ext_resource type="FontFile" path="res://Assets/Fonts/Bungee.ttf" id="1_05ylc"]
-[ext_resource type="FontFile" path="res://Assets/Fonts/Baloo2.ttf" id="2_05ylc"]
+[ext_resource type="FontFile" uid="uid://ggset8f8q7oi" path="res://Assets/Fonts/Bungee.ttf" id="1_05ylc"]
+[ext_resource type="FontFile" uid="uid://d4acsktf3qv56" path="res://Assets/Fonts/Baloo2.ttf" id="2_05ylc"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_05ylc"]
 content_margin_left = 16.0

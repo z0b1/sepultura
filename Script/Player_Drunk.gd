@@ -6,7 +6,7 @@
 #   right click   shaken can: flies to the cursor and explodes
 #   Space/Shift   dash: nothing can hit you, and you knock over whoever is in the way
 #
-# Every knockout builds a combo: the higher it is, the faster you throw. Each one also heals a little.
+# Every knockout builds a combo: the higher it is, the faster you throw and the more your pare are worth.
 #
 # Abilities unlock as you clear levels (see GameState.ABILITIES):
 #   after level 1: Burp (E)      a shockwave that knocks back everyone near you
@@ -294,11 +294,13 @@ func _start_reload() -> void:
 		return
 	reload_cd = reload_time
 	_fire_queued = false
+	GameState.sfx.play("reload")
 	_say("*pšššt*", Color(0.85, 0.95, 1))
 
 
 func _throw_can() -> void:
 	ammo -= 1
+	GameState.sfx.play("throw")
 	if ammo <= 0:
 		_start_reload.call_deferred() # empty: open the next one right away
 	fire_cd = fire_interval / (1.0 + minf(combo * combo_fire_bonus, combo_fire_bonus_max))
@@ -318,6 +320,7 @@ func _throw_can() -> void:
 
 func _throw_heavy(distance: float) -> void:
 	heavy_cd = heavy_cooldown
+	GameState.sfx.play("throw_heavy")
 	var can := _spawn_can(aim_dir, heavy_speed, clampf(distance - 20.0, 40.0, heavy_range), heavy_damage)
 	can.explosion_radius = heavy_radius
 	can.get_node("Sprite").scale *= 1.6
@@ -348,6 +351,7 @@ func _apply_upgrades() -> void:
 	fire_interval *= pow(0.9, GameState.upgrade_level("ruka"))
 	max_hp += 10 * GameState.upgrade_level("stomak")
 	reload_time *= pow(0.85, GameState.upgrade_level("ruka"))
+	mag_size += GameState.upgrade_level("ruka")
 	heavy_damage += 10 * GameState.upgrade_level("mucanje")
 	heavy_cooldown *= pow(0.85, GameState.upgrade_level("mucanje"))
 	shield_hits += GameState.upgrade_level("kesa")
@@ -404,6 +408,7 @@ func _try_burp() -> void:
 		return
 	burp_cd = burp_cooldown
 	_burp_fx = 1.0
+	GameState.sfx.play("burp")
 	_say("BUUUURP!", Color(0.6, 1, 0.3))
 	for e in get_tree().get_nodes_in_group("enemies"):
 		var d: float = e.global_position.distance_to(global_position)
@@ -430,6 +435,7 @@ func _try_dash() -> void:
 		dash_cd = dash_recharge
 	dash_charges -= 1
 	_dash_timer = dash_time
+	GameState.sfx.play("dash")
 	var input_dir := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	_dash_dir = input_dir.normalized() if input_dir.length_squared() > 0.01 else facing
 	_dash_hit.clear()
@@ -455,34 +461,8 @@ func _try_rakija() -> void:
 	rakija_cd = rakija_cooldown
 	heal(rakija_heal)
 	rage_timer = rakija_rage_time
+	GameState.sfx.play("rakija")
 	_say("ŽIVELI!", Color(1, 0.5, 0.3))
-
-
-# Text for the HUD: abilities and active items.
-func get_status_text() -> String:
-	var parts: Array[String] = []
-	parts.append("[Space] Trk %d/%d" % [dash_charges, max_dash_charges()])
-	parts.append("[Desni klik] Mućkana %s" % ("spremno" if heavy_cd <= 0.0 else "%.0fs" % ceilf(heavy_cd)))
-	for a in GameState.ABILITIES:
-		if not GameState.has_ability(a.id):
-			continue
-		if a.key == "":
-			parts.append(a.name)
-			continue
-		var cd := 0.0
-		match a.id:
-			"burp": cd = burp_cd
-			"rakija": cd = rakija_cd
-		parts.append("[%s] %s %s" % [a.key, a.name, "spremno" if cd <= 0.0 else "%.0fs" % ceilf(cd)])
-	if rage_timer > 0.0:
-		parts.append("BES %.0fs" % ceilf(rage_timer))
-	if extra_cans > 0:
-		parts.append("Šestopak x%d" % extra_cans)
-	if speed_boost_timer > 0.0:
-		parts.append("Kafa %.0fs" % ceilf(speed_boost_timer))
-	if shield_hits > 0:
-		parts.append("Kesa x%d" % shield_hits)
-	return "   ".join(parts)
 
 
 # --- items ---
@@ -499,7 +479,7 @@ func add_shield(hits: int) -> void:
 	shield_hits += hits
 
 
-# --- damage and effects (same interface as the kit's Duca) ---
+# --- damage and effects ---
 func take_damage(amount: int) -> void:
 	if invuln_timer > 0.0 or current_hp <= 0:
 		return
@@ -507,11 +487,13 @@ func take_damage(amount: int) -> void:
 		shield_hits -= 1
 		invuln_timer = 0.25
 		_say("Kesa!", Color(0.5, 0.85, 1))
+		GameState.sfx.play("block")
 		return
 	current_hp = maxi(0, current_hp - amount)
 	invuln_timer = 0.5
 	health_changed.emit(current_hp, max_hp)
 	shake = maxf(shake, 8.0)
+	GameState.sfx.play("hurt")
 	if current_hp <= 0:
 		controls_enabled = false
 		set_physics_process(false)
@@ -519,9 +501,12 @@ func take_damage(amount: int) -> void:
 		died.emit()
 
 
-func heal(amount: int) -> void:
+# Returns how much it really healed.
+func heal(amount: int) -> int:
+	var before := current_hp
 	current_hp = mini(max_hp, current_hp + amount)
 	health_changed.emit(current_hp, max_hp)
+	return current_hp - before
 
 
 func apply_knockback(force: Vector2) -> void:
@@ -554,4 +539,4 @@ func _update_camera(delta: float) -> void:
 	var lean := (get_viewport().get_mouse_position() - view / 2.0) / camera.zoom.x * 0.22
 	camera.position = lean.limit_length(80.0)
 	shake = move_toward(shake, 0.0, 28.0 * delta)
-	camera.offset = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * shake
+	camera.offset = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * (shake if GameState.settings.values.shake else 0.0)

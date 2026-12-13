@@ -1,6 +1,6 @@
 # Pickup.gd
 # Items that drop from knocked-out shoppers.
-#   pivo      -> +10 HP
+#   pivo      -> +10 HP (PIVO_HEAL)
 #   sestopak  -> next 30 throws send 2 extra cans
 #   kafa      -> faster movement for 7 s
 #   kesa      -> blocks the next 3 hits
@@ -16,6 +16,7 @@ const KINDS := {
 	"kesa": {"label": "Kesa", "texture": "res://Assets/Images/Drops/Powerup_Shield.png", "color": Color(1, 1, 1), "scale": 0.75},
 	"pare": {"label": "", "texture": "res://Assets/Images/Entities/novac.png", "color": Color(1, 1, 1), "scale": 0.3},
 }
+const PIVO_HEAL := 10
 # relative drop weights
 const WEIGHTS := {"pivo": 1.5, "sestopak": 2.5, "kafa": 2.5, "kesa": 1.5} # pivo (heal) is rarer
 
@@ -69,10 +70,11 @@ func _on_body_entered(body: Node) -> void:
 	if not body.is_in_group("player"):
 		return
 	var msg := ""
+	GameState.sfx.play("coin" if kind == "pare" else "pickup")
 	match kind:
 		"pivo":
-			body.heal(10)
-			msg = "+25 HP"
+			var healed: int = body.heal(PIVO_HEAL)
+			msg = "+%d HP" % healed if healed > 0 else "Pun si!"
 		"sestopak":
 			body.add_extra_cans(30)
 			msg = "Šestopak!"
