@@ -4,7 +4,7 @@ Maxi, petak uveče. Pijana maca u kostimu banane hoće samo jedno pivo, ali red 
 
 ![Maca se tuče sa redom ispred kase](docs/igra.png)
 
-Brza 2D pucačina odozgo, napravljena u Godot-u 4.7. Autori: z0b1 i Vuk.
+Brza 2D pucačina odozgo, napravljena u Godot-u 4.7. Autori: z0b1, Vuk i Irina.
 
 ## Kako se igra
 
