@@ -1,6 +1,6 @@
 # Pickup.gd
 # Items that drop from knocked-out shoppers.
-#   pivo      -> +12 HP
+#   pivo      -> +10 HP
 #   sestopak  -> next 30 throws send 2 extra cans
 #   kafa      -> faster movement for 7 s
 #   kesa      -> blocks the next 3 hits
@@ -71,7 +71,7 @@ func _on_body_entered(body: Node) -> void:
 	var msg := ""
 	match kind:
 		"pivo":
-			body.heal(12)
+			body.heal(10)
 			msg = "+25 HP"
 		"sestopak":
 			body.add_extra_cans(30)

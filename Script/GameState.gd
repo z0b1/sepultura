@@ -19,7 +19,7 @@ const ABILITIES := [
 	{"id": "dash", "unlock_after": 3, "name": "Drugi vetar", "key": "",
 		"desc": "Dva trka zaredom umesto jednog."},
 	{"id": "rakija", "unlock_after": 4, "name": "Rakija", "key": "Q",
-		"desc": "+20 HP i 6 sekundi duplog udarca."},
+		"desc": "+15 HP i 6 sekundi duplog udarca."},
 ]
 
 # Player skins, bought in the shop. Each one has a buff and a nerf (see Player_Drunk._apply_skin).
@@ -29,12 +29,12 @@ const SKINS := [
 		"buff": "Bez bonusa", "nerf": "Bez minusa", "mods": {}},
 	{"id": "kapibara", "name": "Kapibara", "price": 30, "icon": "res://Assets/Images/Entities/capibara.png",
 		"texture": "res://Assets/Images/Entities/capibara.png", "region": Rect2(26, 27, 31, 31), "scale": 1.5,
-		"buff": "+30 maks. HP, ništa je ne odgurne", "nerf": "-15% brzina kretanja",
-		"mods": {"hp": 30, "knockback": 0.0, "speed": 0.85}},
+		"buff": "+20 maks. HP, ništa je ne odgurne", "nerf": "-15% brzina kretanja",
+		"mods": {"hp": 20, "knockback": 0.0, "speed": 0.85}},
 	{"id": "jagoda", "name": "Jagoda", "price": 30, "icon": "res://Assets/Images/Entities/jagoda.png",
 		"texture": "res://Assets/Images/Entities/jagoda.png", "region": Rect2(37, 25, 24, 36), "scale": 1.5,
-		"buff": "+20% brzina, brže bacanje", "nerf": "-25 maks. HP",
-		"mods": {"hp": -25, "speed": 1.2, "fire": 0.85}},
+		"buff": "+20% brzina, brže bacanje", "nerf": "-15 maks. HP",
+		"mods": {"hp": -15, "speed": 1.2, "fire": 0.85}},
 ]
 
 # Extra key bindings, added here too in case project.godot gets overwritten by the editor.
@@ -155,7 +155,7 @@ func get_level_data() -> LevelData:
 #  * form: how you have been playing. Clear a level with lots of HP left and the next one gets
 #    harder (more HP, faster throwing, less patience); die and it eases off a bit.
 const ATTACK_WEIGHTS := {"limenka": 0.10, "ruka": 0.07, "mucanje": 0.05, "gitara": 0.08}
-const DEFENSE_WEIGHTS := {"stomak": 0.06, "kesa": 0.05}
+const DEFENSE_WEIGHTS := {"stomak": 0.05, "kesa": 0.05}
 const FORM_MIN := -0.3
 const FORM_MAX := 0.6
 
@@ -169,7 +169,7 @@ func _weighted(weights: Dictionary) -> float:
 # Skin HP counts as defense too (kapibara +30 HP is like two stomach upgrades).
 func _defense_power() -> float:
 	var skin_hp := float(skin_data().mods.get("hp", 0))
-	return _weighted(DEFENSE_WEIGHTS) + maxf(skin_hp, 0.0) / 15.0 * 0.06
+	return _weighted(DEFENSE_WEIGHTS) + maxf(skin_hp, 0.0) / 10.0 * 0.06
 
 
 # Everything maxed and in top form: HP x~2.9, damage x~1.9, throwing ~1.5x faster.

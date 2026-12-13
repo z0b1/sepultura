@@ -24,7 +24,7 @@ signal combo_changed(count: int)
 @export var base_speed: float = 270.0
 @export var acceleration: float = 2600.0
 @export var friction: float = 2200.0
-@export var max_hp: int = 70
+@export var max_hp: int = 50
 @export var can_scene: PackedScene = preload("res://Scenes/Projectile_BeerCan.tscn")
 
 @export_group("Throw")
@@ -52,8 +52,8 @@ signal combo_changed(count: int)
 @export_group("Combo")
 @export var combo_time: float = 2.5            # time you have for the next knockout
 @export var combo_fire_bonus: float = 0.06     # throw speed per combo step
-@export var combo_fire_bonus_max: float = 0.6
-@export var heal_per_kill: int = 1
+@export var combo_fire_bonus_max: float = 0.3
+@export var heal_per_kill: int = 0   # no free healing: dodge instead (dash makes you invulnerable)
 
 @export_group("Abilities")
 @export var burp_cooldown: float = 7.0
@@ -61,7 +61,7 @@ signal combo_changed(count: int)
 @export var burp_damage: int = 8
 @export var burp_force: float = 450.0
 @export var rakija_cooldown: float = 35.0
-@export var rakija_heal: int = 20
+@export var rakija_heal: int = 15
 @export var rakija_rage_time: float = 6.0
 
 # Maca sprites (side view, so we swap textures by direction instead of rotating)
@@ -332,11 +332,11 @@ var coin_magnet_radius := 70.0
 func _apply_upgrades() -> void:
 	can_damage += 2 * GameState.upgrade_level("limenka")
 	fire_interval *= pow(0.9, GameState.upgrade_level("ruka"))
-	max_hp += 15 * GameState.upgrade_level("stomak")
+	max_hp += 10 * GameState.upgrade_level("stomak")
 	reload_time *= pow(0.85, GameState.upgrade_level("ruka"))
 	heavy_damage += 10 * GameState.upgrade_level("mucanje")
 	heavy_cooldown *= pow(0.85, GameState.upgrade_level("mucanje"))
-	shield_hits += 2 * GameState.upgrade_level("kesa")
+	shield_hits += GameState.upgrade_level("kesa")
 	coin_magnet_radius += 60.0 * GameState.upgrade_level("magnet")
 	var guitar_level := GameState.upgrade_level("gitara")
 	if guitar_level > 0:
@@ -376,7 +376,7 @@ func on_kill() -> void:
 	combo_timer = combo_time
 	combo_changed.emit(combo)
 	shake = maxf(shake, 4.0)
-	if current_hp > 0:
+	if current_hp > 0 and heal_per_kill > 0:
 		heal(heal_per_kill)
 
 
