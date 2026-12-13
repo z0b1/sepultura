@@ -200,7 +200,7 @@ func _spawn_reinforcement() -> void:
 				_reinforce_timer.stop()
 			return
 		reinforcements_spawned += 1
-	elif _alive_shoppers() >= 2:
+	elif _alive_shoppers() >= 3:
 		return
 	# half of them cut into the line, the other half (and everyone in the boss fight) come straight for you
 	var rusher := data.is_boss or randf() < 0.5

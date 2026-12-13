@@ -25,29 +25,29 @@ const PRODUCTS := [
 
 @export var item_scene: PackedScene = preload("res://Scenes/Projectile_ShopItem.tscn")
 @export var max_hp: int = 400
-@export var fan_interval: float = 2.5
-@export var fan_count: int = 3
+@export var fan_interval: float = 2.2
+@export var fan_count: int = 4
 @export var fan_spread_deg: float = 40.0
-@export var item_damage: int = 4
-@export var item_speed: float = 210.0
-@export var beam_interval: float = 5.5
-@export var beam_warning_time: float = 1.0
-@export var beam_damage: int = 8
+@export var item_damage: int = 5
+@export var item_speed: float = 235.0
+@export var beam_interval: float = 4.8
+@export var beam_warning_time: float = 0.9
+@export var beam_damage: int = 11
 @export var beam_width: float = 14.0
 @export var beam_length: float = 900.0
-@export var bla_interval: float = 3.6
-@export var shopper_call_interval: float = 9.0
+@export var bla_interval: float = 3.1
+@export var shopper_call_interval: float = 8.0
 @export_group("Free roam")
-@export var roam_speed: float = 80.0          # phase 1; faster in later phases
+@export var roam_speed: float = 90.0          # phase 1; faster in later phases
 @export var keep_distance_min: float = 160.0  # she likes to stay this far from you...
 @export var keep_distance_max: float = 340.0  # ...but not further than this
 @export var retarget_time: float = 2.6
-@export var contact_damage: int = 3
-@export var charge_interval: float = 8.0
-@export var charge_windup: float = 0.9
-@export var charge_speed: float = 430.0
+@export var contact_damage: int = 4
+@export var charge_interval: float = 7.0
+@export var charge_windup: float = 0.8
+@export var charge_speed: float = 480.0
 @export var charge_time: float = 0.55
-@export var charge_damage: int = 8
+@export var charge_damage: int = 11
 
 @onready var sprite: Sprite2D = $Sprite
 @onready var bubble: Label = $Bubble
@@ -180,7 +180,7 @@ func _update_movement(delta: float) -> void:
 					_pick_roam_target()
 				var map = _map()
 				var dir: Vector2 = map.walk_direction(global_position, _roam_target) if map else global_position.direction_to(_roam_target)
-				desired = dir * roam_speed * (1.0 + 0.15 * (phase - 1))
+				desired = dir * roam_speed * (1.0 + 0.2 * (phase - 1))
 			if phase >= 2 and _beam_state == 0:
 				_charge_cd -= delta
 				if _charge_cd <= 0.0 and dist < 420.0:
@@ -273,8 +273,8 @@ func _throw_bla() -> void:
 		var item := _spawn_item(dir)
 		item.speed = item_speed * 0.7
 		item.damage = 3
-		item.slow_factor = 0.65
-		item.slow_duration = 1.1
+		item.slow_factor = 0.55
+		item.slow_duration = 1.3
 		item.max_lifetime = 4.0
 		item.setup_text("BLA BLA", Color(1, 0.5, 0.9))
 
