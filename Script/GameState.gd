@@ -8,6 +8,7 @@ const MENU_SCENE := "res://Scenes/MainMenu.tscn"
 const VICTORY_SCENE := "res://Scenes/Victory.tscn"
 const SHOP_SCENE := "res://Scenes/Shop.tscn"
 const SAVE_PATH := "user://sepultura_save.cfg"
+const UI_THEME := "res://Assets/UI/sepultura_theme.tres" # fonts, buttons, panels (Script/Tools/build_theme.gd)
 
 # One new ability for every level you clear.
 const ABILITIES := [
@@ -18,7 +19,22 @@ const ABILITIES := [
 	{"id": "dash", "unlock_after": 3, "name": "Drugi vetar", "key": "",
 		"desc": "Dva trka zaredom umesto jednog."},
 	{"id": "rakija", "unlock_after": 4, "name": "Rakija", "key": "Q",
-		"desc": "+40 HP i 6 sekundi duplog udarca."},
+		"desc": "+20 HP i 6 sekundi duplog udarca."},
+]
+
+# Player skins, bought in the shop. Each one has a buff and a nerf (see Player_Drunk._apply_skin).
+# "region" crops the sprite to the drawn part of the image; skins without "texture" use the maca sprites.
+const SKINS := [
+	{"id": "maca", "name": "Maca", "price": 0, "icon": "res://Assets/Images/Player/macaSaPivom.png",
+		"buff": "Bez bonusa", "nerf": "Bez minusa", "mods": {}},
+	{"id": "kapibara", "name": "Kapibara", "price": 30, "icon": "res://Assets/Images/Entities/capibara.png",
+		"texture": "res://Assets/Images/Entities/capibara.png", "region": Rect2(26, 27, 31, 31), "scale": 1.5,
+		"buff": "+30 maks. HP, ništa je ne odgurne", "nerf": "-15% brzina kretanja",
+		"mods": {"hp": 30, "knockback": 0.0, "speed": 0.85}},
+	{"id": "jagoda", "name": "Jagoda", "price": 30, "icon": "res://Assets/Images/Entities/jagoda.png",
+		"texture": "res://Assets/Images/Entities/jagoda.png", "region": Rect2(37, 25, 24, 36), "scale": 1.5,
+		"buff": "+20% brzina, brže bacanje", "nerf": "-25 maks. HP",
+		"mods": {"hp": -25, "speed": 1.2, "fire": 0.85}},
 ]
 
 # Extra key bindings, added here too in case project.godot gets overwritten by the editor.
@@ -26,18 +42,33 @@ const EXTRA_ACTIONS := {
 	"ability_burp": KEY_E,
 	"ability_dash": KEY_SHIFT,
 	"ability_rakija": KEY_Q,
+	"reload": KEY_R,
 }
 
 var current_level: int = 1
 var money: int = 0              # "pare", spent in the shop between levels
 var upgrades: Dictionary = {}   # shop upgrade id -> how many times bought
 var highest_level: int = 1      # for level select
+var owned_skins: Array = ["maca"] # skins bought this run (every run starts with only maca)
+var skin: String = "maca"         # the one you play as
 var _level_start_money := 0     # money you had when the level started (lost on retry)
+var run_abilities: Array = []   # powers earned this run by clearing levels (every run starts with none)
+var form: float = 0.0           # how well you have been playing this run (dynamic difficulty), -0.3 .. 0.6
+
+# speedrun timer: runs in levels and in the shop, stops while paused
+var run_time := 0.0
+var level_time := 0.0
+var run_active := false
+var run_official := false       # started with "Kreni" from level 1 (level select runs don't count)
+var best_time := 0.0            # best official run, 0 = none yet
+var last_run_time := 0.0
+var last_run_record := false
 var music: Node # Music.gd, lives under GameState so it keeps playing between scenes
 
 
 func _ready() -> void:
 	load_game()
+	_apply_ui_theme()
 	music = preload("res://Script/Music.gd").new()
 	music.name = "Music"
 	add_child(music)
@@ -55,6 +86,29 @@ func _ready() -> void:
 	InputMap.action_add_event("ability_dash", space)
 
 
+# The theme is the project theme (gui/theme/custom). If the editor ever drops that setting,
+# merge it into the default theme so the game still gets its fonts and buttons.
+func _apply_ui_theme() -> void:
+	var ui_theme: Theme = load(UI_THEME)
+	if ui_theme == null:
+		return
+	if ThemeDB.get_project_theme() == null:
+		ThemeDB.get_default_theme().merge_with(ui_theme)
+	ThemeDB.fallback_font = ui_theme.default_font # used by draw_string() in the game world
+
+
+func _process(delta: float) -> void:
+	# GameState is pausable, so this stops on its own while the pause menu is open
+	if run_active:
+		run_time += delta
+		level_time += delta
+
+
+static func format_time(t: float) -> String:
+	var cs := int(t * 100.0)
+	return "%d:%02d.%02d" % [cs / 6000, (cs / 100) % 60, cs % 100]
+
+
 func _add_mouse_action(action: String, button: MouseButton) -> void:
 	if InputMap.has_action(action):
 		return
@@ -65,10 +119,7 @@ func _add_mouse_action(action: String, button: MouseButton) -> void:
 
 
 func has_ability(id: String) -> bool:
-	for a in ABILITIES:
-		if a.id == id:
-			return current_level > a.unlock_after
-	return false
+	return run_abilities.has(id)
 
 
 # The ability you get for clearing `level` (empty if none).
@@ -85,39 +136,158 @@ func get_level_data() -> LevelData:
 	if data == null:
 		push_error("GameState: ne mogu da ucitam " + path)
 		data = LevelData.new()
+	# dynamic difficulty: a scaled copy, the .tres files stay as they are
+	data = data.duplicate()
+	data.shopper_hp = roundi(data.shopper_hp * enemy_hp_mult())
+	data.boss_hp = roundi(data.boss_hp * enemy_hp_mult())
+	data.throw_damage = roundi(data.throw_damage * enemy_damage_mult())
+	data.throw_interval = data.throw_interval / enemy_aggression_mult()
+	if data.patience > 0.0:
+		data.patience = data.patience / enemy_aggression_mult()
+	data.shopper_speed = data.shopper_speed * (1.0 + maxf(form, 0.0) * 0.25)
 	return data
+
+
+# --- dynamic difficulty ---
+# Two parts:
+#  * power: what you bought in the shop. Attack upgrades give enemies more HP,
+#    defense upgrades (and a tanky skin) make their hits hurt more.
+#  * form: how you have been playing. Clear a level with lots of HP left and the next one gets
+#    harder (more HP, faster throwing, less patience); die and it eases off a bit.
+const ATTACK_WEIGHTS := {"limenka": 0.10, "ruka": 0.07, "mucanje": 0.05, "gitara": 0.08}
+const DEFENSE_WEIGHTS := {"stomak": 0.06, "kesa": 0.05}
+const FORM_MIN := -0.3
+const FORM_MAX := 0.6
+
+func _weighted(weights: Dictionary) -> float:
+	var total := 0.0
+	for id in weights:
+		total += weights[id] * upgrade_level(id)
+	return total
+
+
+# Skin HP counts as defense too (kapibara +30 HP is like two stomach upgrades).
+func _defense_power() -> float:
+	var skin_hp := float(skin_data().mods.get("hp", 0))
+	return _weighted(DEFENSE_WEIGHTS) + maxf(skin_hp, 0.0) / 15.0 * 0.06
+
+
+# Everything maxed and in top form: HP x~2.9, damage x~1.9, throwing ~1.5x faster.
+func enemy_hp_mult() -> float:
+	return (1.0 + _weighted(ATTACK_WEIGHTS)) * (1.0 + form * 0.5)
+
+
+func enemy_damage_mult() -> float:
+	return maxf(0.6, (1.0 + _defense_power()) * (1.0 + form * 0.4))
+
+
+# Throw rate and impatience: mostly form, a little bit of power.
+func enemy_aggression_mult() -> float:
+	return clampf(1.0 + form * 0.6 + _weighted(ATTACK_WEIGHTS) * 0.15, 0.75, 1.6)
+
+
+# One number for the HUD: 1.0 is the game as designed.
+func difficulty_rating() -> float:
+	return enemy_hp_mult() * 0.5 + enemy_damage_mult() * 0.3 + enemy_aggression_mult() * 0.2
+
+
+func difficulty_name() -> String:
+	var r := difficulty_rating()
+	if r < 0.95:
+		return "Lakše"
+	if r < 1.2:
+		return "Normalno"
+	if r < 1.5:
+		return "Teško"
+	if r < 1.9:
+		return "Jako teško"
+	return "Pakao"
+
+
+func difficulty_color() -> Color:
+	var r := clampf((difficulty_rating() - 0.9) / 1.1, 0.0, 1.0)
+	return Color(0.55, 1.0, 0.5).lerp(Color(1.0, 0.85, 0.2), minf(r * 2.0, 1.0)).lerp(Color(1.0, 0.25, 0.2), maxf(r * 2.0 - 1.0, 0.0))
+
+
+# Short text for the shop and the level intro, empty when the enemies are as designed.
+func difficulty_text() -> String:
+	var parts: Array[String] = []
+	var hp := roundi((enemy_hp_mult() - 1.0) * 100.0)
+	var dmg := roundi((enemy_damage_mult() - 1.0) * 100.0)
+	var agg := roundi((enemy_aggression_mult() - 1.0) * 100.0)
+	for pair in [[hp, "HP"], [dmg, "štete"], [agg, "brže bacaju"]]:
+		if pair[0] != 0:
+			parts.append("%+d%% %s" % pair)
+	return "" if parts.is_empty() else "Težina: %s (%s)" % [difficulty_name(), ", ".join(parts)]
+
+
+# Called by the Level when the queue (or the boss) is beaten.
+func on_level_cleared(hp_fraction: float) -> void:
+	var change := -0.05
+	if hp_fraction >= 0.7:
+		change = 0.15     # barely scratched: step it up
+	elif hp_fraction >= 0.4:
+		change = 0.07
+	elif hp_fraction >= 0.2:
+		change = 0.0
+	form = clampf(form + change, FORM_MIN, FORM_MAX)
 
 
 func is_last_level() -> bool:
 	return current_level >= LEVEL_COUNT
 
 
-# New run from the menu: money and upgrades start from zero (unlocked levels stay).
-func start_game() -> void:
-	current_level = 1
+# Every run starts from zero: no money, upgrades, skins or powers (unlocked levels stay).
+func _reset_run() -> void:
 	money = 0
 	upgrades = {}
+	owned_skins = ["maca"]
+	skin = "maca"
+	run_abilities = []
+	form = 0.0
+
+
+func start_game() -> void:
+	current_level = 1
+	_reset_run()
+	run_time = 0.0
+	run_active = true
+	run_official = true
 	save_game()
 	_change_scene(LEVEL_SCENE)
 
 
-# Level select: play any level you have reached, with the money and upgrades you have now.
+# Level select: a practice run from any level you have reached, also from zero.
 func start_level(level: int) -> void:
 	current_level = clampi(level, 1, mini(highest_level, LEVEL_COUNT))
+	_reset_run()
+	run_time = 0.0
+	run_active = true
+	run_official = false # practice: the timer runs but it can't set a record
 	_change_scene(LEVEL_SCENE)
 
 
 # Called by the Level when it starts.
 func on_level_started() -> void:
 	_level_start_money = money
+	level_time = 0.0
+	run_active = true
 
 
 # After a won level: the shop, then the next level. After the last one: victory.
 func next_level() -> void:
 	if is_last_level():
+		run_active = false
+		last_run_time = run_time
+		last_run_record = run_official and (best_time <= 0.0 or run_time < best_time)
+		if last_run_record:
+			best_time = run_time
 		save_game()
 		_change_scene(VICTORY_SCENE)
 	else:
+		var earned := ability_for_level(current_level)
+		if not earned.is_empty() and not run_abilities.has(earned.id):
+			run_abilities.append(earned.id)
 		current_level += 1
 		highest_level = maxi(highest_level, current_level)
 		save_game()
@@ -131,12 +301,14 @@ func continue_to_level() -> void:
 
 func restart_level() -> void:
 	money = _level_start_money # coins picked up in the failed attempt are lost
+	form = clampf(form - 0.12, FORM_MIN, FORM_MAX) # you died: ease off a little
 	_change_scene(LEVEL_SCENE)
 
 
 func go_to_menu() -> void:
 	if get_tree().current_scene and get_tree().current_scene.is_in_group("game_root"):
 		money = _level_start_money # leaving a level halfway
+	run_active = false
 	save_game()
 	_change_scene(MENU_SCENE)
 
@@ -163,12 +335,42 @@ func add_upgrade(id: String) -> void:
 	save_game()
 
 
+# --- skins ---
+func skin_data(id: String = skin) -> Dictionary:
+	for s in SKINS:
+		if s.id == id:
+			return s
+	return SKINS[0]
+
+
+func owns_skin(id: String) -> bool:
+	return owned_skins.has(id)
+
+
+func buy_skin(id: String) -> bool:
+	if owns_skin(id) or not spend_money(int(skin_data(id).price)):
+		return false
+	owned_skins.append(id)
+	skin = id
+	save_game()
+	return true
+
+
+func select_skin(id: String) -> void:
+	if owns_skin(id):
+		skin = id
+		save_game()
+
+
 # --- save file ---
 func save_game() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("progress", "highest_level", highest_level)
 	cfg.set_value("progress", "money", money)
 	cfg.set_value("progress", "upgrades", upgrades)
+	cfg.set_value("progress", "owned_skins", owned_skins)
+	cfg.set_value("progress", "skin", skin)
+	cfg.set_value("progress", "best_time", best_time)
 	cfg.save(SAVE_PATH)
 
 
@@ -179,6 +381,11 @@ func load_game() -> void:
 	highest_level = int(cfg.get_value("progress", "highest_level", 1))
 	money = int(cfg.get_value("progress", "money", 0))
 	upgrades = cfg.get_value("progress", "upgrades", {})
+	owned_skins = cfg.get_value("progress", "owned_skins", ["maca"])
+	skin = str(cfg.get_value("progress", "skin", "maca"))
+	best_time = float(cfg.get_value("progress", "best_time", 0.0))
+	if not owns_skin(skin):
+		skin = "maca"
 
 
 func _change_scene(path: String) -> void:

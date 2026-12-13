@@ -48,6 +48,12 @@ const PRODUCTS := [
 @export var charge_speed: float = 480.0
 @export var charge_time: float = 0.55
 @export var charge_damage: int = 11
+@export_group("Shove")
+@export var shove_radius: float = 135.0       # come this close and she shoves you away
+@export var shove_windup: float = 0.35        # red ring warning before it hits
+@export var shove_cooldown: float = 2.2
+@export var shove_force: float = 680.0
+@export var shove_damage: int = 3
 
 @onready var sprite: Sprite2D = $Sprite
 @onready var bubble: Label = $Bubble
@@ -77,6 +83,8 @@ var _charge_timer := 0.0
 var _charge_dir := Vector2.ZERO
 var _charge_hit := false
 var _contact_cd := 0.0
+var _shove_cd := 1.0
+var _shove_t := 0.0          # > 0 while winding up
 var _knock := Vector2.ZERO
 
 
@@ -172,6 +180,7 @@ func _update_movement(delta: float) -> void:
 	var to_player := target_node.global_position - global_position
 	var dist := to_player.length()
 	var desired := Vector2.ZERO
+	_update_shove(delta, dist)
 	match _move:
 		Move.ROAM:
 			if _beam_state == 0: # she stands still while scanning
@@ -201,7 +210,7 @@ func _update_movement(delta: float) -> void:
 			desired = _charge_dir * charge_speed
 			if not _charge_hit and dist < 36.0:
 				_charge_hit = true
-				_hit_player(charge_damage, 420.0)
+				_hit_player(charge_damage, 650.0)
 			if _charge_timer <= 0.0 or get_slide_collision_count() > 0:
 				_move = Move.ROAM
 				_charge_cd = charge_interval * (0.75 if phase >= 3 else 1.0)
@@ -209,7 +218,7 @@ func _update_movement(delta: float) -> void:
 
 	# bumping into her hurts a little
 	if _move != Move.CHARGE and dist < 32.0 and _contact_cd <= 0.0:
-		_hit_player(contact_damage, 260.0)
+		_hit_player(contact_damage, 480.0)
 
 	velocity = desired + _knock
 	_knock = _knock.move_toward(Vector2.ZERO, 900.0 * delta)
@@ -308,9 +317,46 @@ func _fire_beam() -> void:
 	var closest := Geometry2D.get_closest_point_to_segment(p, a, b)
 	if closest.distance_to(p) <= beam_width and target_node.has_method("take_damage"):
 		target_node.take_damage(beam_damage)
+		if target_node.has_method("apply_knockback"):
+			target_node.apply_knockback(_beam_dir * 420.0)
+
+
+# Don't crowd the cashier: get close and she shoves you (and the cans you are about to throw) away.
+func _update_shove(delta: float, dist: float) -> void:
+	_shove_cd = maxf(0.0, _shove_cd - delta)
+	if _shove_t > 0.0:
+		_shove_t -= delta
+		queue_redraw()
+		if _shove_t <= 0.0:
+			_do_shove()
+	elif _shove_cd <= 0.0 and dist < shove_radius and _move == Move.ROAM:
+		_shove_t = shove_windup
+		bubble.text = ["NE GURAJ SE!", "ODMAKNI SE!", "IMA RED!"].pick_random()
+		_yap_cd = 1.5
+
+
+func _do_shove() -> void:
+	queue_redraw()
+	_shove_cd = shove_cooldown * (0.75 if phase >= 3 else 1.0)
+	var to_player := target_node.global_position - global_position
+	if to_player.length() <= shove_radius * 1.15:
+		_contact_cd = 0.6
+		if target_node.has_method("take_damage"):
+			target_node.take_damage(shove_damage)
+		if target_node.has_method("apply_knockback"):
+			target_node.apply_knockback(to_player.normalized() * shove_force)
+	for c in get_tree().get_nodes_in_group("player_projectiles"): # swats cans away too
+		if is_instance_valid(c) and c.global_position.distance_to(global_position) <= shove_radius:
+			c.queue_free()
+	if game_node_reference and game_node_reference.has_method("shake"):
+		game_node_reference.shake(6.0)
 
 
 func _draw() -> void:
+	if _shove_t > 0.0: # shove warning: a ring closing in
+		var k := 1.0 - _shove_t / shove_windup
+		draw_arc(Vector2.ZERO, shove_radius, 0, TAU, 48, Color(1, 0.2, 0.15, 0.35 + 0.5 * k), 4.0)
+		draw_circle(Vector2.ZERO, shove_radius * k, Color(1, 0.2, 0.15, 0.15))
 	if _move == Move.WINDUP:
 		draw_string(ThemeDB.fallback_font, Vector2(-6, -44), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Color(1, 0.15, 0.1))
 		draw_line(Vector2.ZERO, (target_node.global_position - global_position).normalized() * 90.0, Color(1, 0.3, 0.1, 0.6), 6.0)
@@ -341,8 +387,7 @@ func take_damage(amount: int) -> void:
 		phase = new_phase
 		bubble.text = "SAD SI GOTOV!" if phase == 3 else "E, SAD STVARNO!"
 		if game_node_reference and game_node_reference.has_method("spawn_pickup"):
-			game_node_reference.spawn_pickup(global_position + Vector2(-30, 20), "pivo")
-			game_node_reference.spawn_pickup(global_position + Vector2(0, 30), "pivo")
+			game_node_reference.spawn_pickup(global_position + Vector2(-30, 20), "pivo") # one heal per phase
 			if game_node_reference.has_method("spawn_coins"):
 				game_node_reference.spawn_coins(global_position, 6)
 			game_node_reference.spawn_pickup(global_position + Vector2(30, 20), "kesa")

@@ -10,12 +10,15 @@ const LENGTH := 56.0
 const HIT_WIDTH := 20.0       # how close to the guitar an enemy has to be
 const HIT_COOLDOWN := 0.4     # the same enemy can't be hit more often than this
 const KNOCKBACK := 260.0
+const ACTIVE_TIME := 4.0      # it spins for a while...
+const REST_TIME := 3.0        # ...then the drunk needs a break (cooldown)
 
 var damage := 8
 var spin_speed := 6.5         # radians per second
 var player: Node2D
 
 var _recent_hits := {}        # enemy instance id -> seconds until it can be hit again
+var cycle_time := 0.0         # 0..ACTIVE_TIME spinning, then resting until ACTIVE_TIME + REST_TIME
 
 
 func setup(owner_player: Node2D, level: int) -> void:
@@ -37,6 +40,11 @@ func _ready() -> void:
 
 func _physics_process(delta: float) -> void:
 	if not player.controls_enabled:
+		return
+	cycle_time = fmod(cycle_time + delta, ACTIVE_TIME + REST_TIME)
+	var resting := cycle_time > ACTIVE_TIME
+	visible = not resting
+	if resting:
 		return
 	rotation = wrapf(rotation + spin_speed * delta, 0.0, TAU)
 	for id in _recent_hits.keys():

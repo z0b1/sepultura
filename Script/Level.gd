@@ -17,7 +17,7 @@ const SFX := {
 const PickupScript := preload("res://Script/Pickup.gd")
 
 @export_range(0.0, 1.0) var coin_chance: float = 0.7   # chance a knocked-out shopper drops pare
-@export_range(0.0, 1.0) var drop_chance: float = 0.25
+@export_range(0.0, 1.0) var drop_chance: float = 0.18
 
 @onready var map: ShopMap = $ShopMap
 @onready var entities: Node2D = $Entities
@@ -72,11 +72,17 @@ func _ready() -> void:
 	player.died.connect(_on_player_died)
 	player.combo_changed.connect(hud.set_combo)
 	hud.set_health(player.current_hp, player.max_hp)
+	hud.set_player(player)
 
 	# cashier / boss
 	if data.is_boss:
 		boss = BOSS_SCENE.instantiate()
-		boss.max_hp = data.boss_hp
+		boss.max_hp = data.boss_hp # already scaled by GameState (dynamic difficulty)
+		var dmg_mult := GameState.enemy_damage_mult()
+		boss.item_damage = roundi(boss.item_damage * dmg_mult)
+		boss.beam_damage = roundi(boss.beam_damage * dmg_mult)
+		boss.contact_damage = roundi(boss.contact_damage * dmg_mult)
+		boss.charge_damage = roundi(boss.charge_damage * dmg_mult)
 		boss.global_position = map.cashier_pos
 		entities.add_child(boss)
 		boss.set_target(player)
@@ -117,23 +123,26 @@ func _ready() -> void:
 
 	hud.set_level(GameState.current_level, GameState.LEVEL_COUNT, data.level_title)
 	hud.set_item_hint(data.throw_item_name)
+	hud.set_item_icon(data.throw_item_texture)
 	_update_queue_hud()
-	$HUD/ControlsLabel.text = _controls_text()
+	hud.set_controls_text(_controls_text())
 	var intro := data.intro_text
 	var fresh := GameState.ability_for_level(GameState.current_level - 1)
-	if not fresh.is_empty():
+	if not fresh.is_empty() and GameState.has_ability(fresh.id):
 		var key_text: String = (" [" + fresh.key + "]") if fresh.key != "" else ""
 		intro += "\nNOVA MOĆ: %s%s" % [fresh.name, key_text]
+	if GameState.difficulty_text() != "":
+		intro += "\n" + GameState.difficulty_text()
 	hud.show_intro(intro)
 
 
 # Bottom-of-screen hint, including the powers unlocked so far.
 func _controls_text() -> String:
-	var t := "WASD: kretanje   MIŠ: nišan   LEVI KLIK: baci   DESNI KLIK: mućkana limenka   SPACE/SHIFT: trk"
+	var t := "WASD kretanje  ·  LEVI KLIK baci  ·  R puni  ·  DESNI KLIK mućkana  ·  SPACE trk"
 	for a in GameState.ABILITIES:
 		if GameState.has_ability(a.id) and a.key != "":
-			t += "   %s: %s" % [a.key, a.name.to_lower()]
-	return t + "   ESC: pauza"
+			t += "  ·  %s %s" % [a.key, a.name.to_lower()]
+	return t + "  ·  ESC pauza"
 
 
 # --- shoppers & queue ---
@@ -179,7 +188,7 @@ func _on_shopper_died(s) -> void:
 	if defeated_count >= total_to_defeat:
 		_on_queue_cleared()
 	elif _alive_shoppers() == 0 and reinforcements_spawned < data.reinforcement_max:
-		_spawn_reinforcement() # don't make the player wait for the timer
+		_spawn_reinforcement.call_deferred() # don't make the player wait for the timer (deferred: we may be inside a physics callback)
 
 
 func _alive_shoppers() -> int:
@@ -236,8 +245,6 @@ func spawn_pickup(pos: Vector2, kind: String = "") -> void:
 
 
 func _process(_delta: float) -> void:
-	if is_instance_valid(player):
-		hud.set_status(player.get_status_text())
 	hud.set_money(GameState.money)
 
 
@@ -311,7 +318,13 @@ func _complete_level(text: String) -> void:
 	if not unlock.is_empty():
 		var key_text: String = (" [" + unlock.key + "]") if unlock.key != "" else ""
 		unlock_text = "NOVA SPOSOBNOST: %s%s\n%s" % [unlock.name, key_text, unlock.desc]
-	hud.show_level_complete(text, GameState.is_last_level(), unlock_text)
+	var before := GameState.difficulty_name()
+	GameState.on_level_cleared(float(player.current_hp) / float(player.max_hp))
+	var stats := "Nivo za %s   ·   ukupno %s" % [GameState.format_time(GameState.level_time), GameState.format_time(GameState.run_time)]
+	if not GameState.is_last_level() and GameState.difficulty_name() != before:
+		stats += "\nIgraš dobro, sledeći nivo: %s" % GameState.difficulty_name() if GameState.form > 0.0 \
+			else "\nSledeći nivo malo lakši"
+	hud.show_level_complete(text, GameState.is_last_level(), unlock_text, stats)
 	get_tree().create_timer(0.9).timeout.connect(func(): awaiting_continue = true)
 
 

@@ -24,25 +24,27 @@ signal combo_changed(count: int)
 @export var base_speed: float = 270.0
 @export var acceleration: float = 2600.0
 @export var friction: float = 2200.0
-@export var max_hp: int = 120
+@export var max_hp: int = 70
 @export var can_scene: PackedScene = preload("res://Scenes/Projectile_BeerCan.tscn")
 
 @export_group("Throw")
-@export var fire_interval: float = 0.12   # minimum time between clicks
+@export var fire_interval: float = 0.16   # minimum time between clicks
+@export var mag_size: int = 6             # one šestopak, then you have to open a new one
+@export var reload_time: float = 1.3      # R reloads early
 @export var can_speed: float = 760.0
 @export var can_range: float = 620.0
 @export var can_damage: int = 7
 @export var multi_can_spread_deg: float = 5.0
 
 @export_group("Shaken can")
-@export var heavy_cooldown: float = 1.8
+@export var heavy_cooldown: float = 3.5
 @export var heavy_speed: float = 620.0
 @export var heavy_range: float = 460.0
 @export var heavy_damage: int = 24
 @export var heavy_radius: float = 80.0
 
 @export_group("Dash")
-@export var dash_recharge: float = 0.9
+@export var dash_recharge: float = 1.5
 @export var dash_speed: float = 760.0
 @export var dash_time: float = 0.16
 @export var dash_damage: int = 10
@@ -51,15 +53,15 @@ signal combo_changed(count: int)
 @export var combo_time: float = 2.5            # time you have for the next knockout
 @export var combo_fire_bonus: float = 0.06     # throw speed per combo step
 @export var combo_fire_bonus_max: float = 0.6
-@export var heal_per_kill: int = 2
+@export var heal_per_kill: int = 1
 
 @export_group("Abilities")
-@export var burp_cooldown: float = 4.0
+@export var burp_cooldown: float = 7.0
 @export var burp_radius: float = 120.0
 @export var burp_damage: int = 8
 @export var burp_force: float = 450.0
-@export var rakija_cooldown: float = 25.0
-@export var rakija_heal: int = 40
+@export var rakija_cooldown: float = 35.0
+@export var rakija_heal: int = 20
 @export var rakija_rage_time: float = 6.0
 
 # Maca sprites (side view, so we swap textures by direction instead of rotating)
@@ -80,6 +82,8 @@ var move_velocity := Vector2.ZERO
 var fire_cd := 0.0
 var _fire_queued := false   # a click that came in during the cooldown fires as soon as it ends
 var _heavy_queued := false
+var ammo := 6
+var reload_cd := 0.0        # > 0 while opening a new šestopak
 var heavy_cd := 0.0
 var combo := 0
 var combo_timer := 0.0
@@ -113,6 +117,7 @@ func _ready() -> void:
 	add_to_group("player")
 	_apply_upgrades()
 	current_hp = max_hp
+	ammo = mag_size
 	dash_charges = max_dash_charges()
 	Input.set_default_cursor_shape(Input.CURSOR_CROSS)
 	health_changed.emit(current_hp, max_hp)
@@ -126,7 +131,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not controls_enabled:
 		return
 	if event.is_action_pressed("fire"):
-		_fire_queued = true
+		_fire_queued = reload_cd <= 0.1 # clicks while opening a new šestopak don't count
 	elif event.is_action_pressed("fire_heavy"):
 		_heavy_queued = heavy_cd <= 0.25 # don't remember clicks made long before it is ready
 	elif event.is_action_pressed("ability_burp"):
@@ -135,6 +140,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		_try_dash()
 	elif event.is_action_pressed("ability_rakija"):
 		_try_rakija()
+	elif event.is_action_pressed("reload"):
+		_start_reload()
 
 
 func _physics_process(delta: float) -> void:
@@ -154,9 +161,12 @@ func _physics_process(delta: float) -> void:
 		if _heavy_queued and heavy_cd <= 0.0:
 			_heavy_queued = false
 			_throw_heavy(to_mouse.length())
-		if _fire_queued and fire_cd <= 0.0:
+		if _fire_queued and fire_cd <= 0.0 and reload_cd <= 0.0:
 			_fire_queued = false
-			_throw_can()
+			if ammo > 0:
+				_throw_can()
+			else:
+				_start_reload()
 	else:
 		_fire_queued = false
 		_heavy_queued = false
@@ -192,8 +202,11 @@ func _physics_process(delta: float) -> void:
 func _update_sprite(moving: bool) -> void:
 	var firing := controls_enabled and (Input.is_action_pressed("fire") or Input.is_action_pressed("fire_heavy"))
 	var look := aim_dir if firing else facing
-	player_sprite.flip_h = false
-	if absf(look.x) >= absf(look.y):
+	if _skin_tex:
+		# one side-view picture that looks right: mirror it when facing left
+		if absf(look.x) > 0.2:
+			player_sprite.flip_h = look.x < 0.0
+	elif absf(look.x) >= absf(look.y):
 		player_sprite.texture = TEX_RIGHT if look.x > 0.0 else TEX_LEFT
 	elif look.y < 0.0:
 		player_sprite.texture = TEX_BACK
@@ -211,6 +224,11 @@ func _update_sprite(moving: bool) -> void:
 func _tick_timers(delta: float) -> void:
 	burp_cd = maxf(0.0, burp_cd - delta)
 	fire_cd = maxf(0.0, fire_cd - delta)
+	if reload_cd > 0.0:
+		reload_cd -= delta
+		if reload_cd <= 0.0:
+			reload_cd = 0.0
+			ammo = mag_size
 	heavy_cd = maxf(0.0, heavy_cd - delta)
 	if dash_charges < max_dash_charges():
 		dash_cd -= delta
@@ -251,10 +269,24 @@ func _draw() -> void:
 		draw_arc(Vector2.ZERO, r, 0.0, TAU, 40, Color(0.6, 1.0, 0.3, _burp_fx), 4.0)
 	if shield_hits > 0:
 		draw_arc(Vector2.ZERO, 20.0, 0.0, TAU, 24, Color(0.4, 0.8, 1.0, 0.7), 2.0)
+	if reload_cd > 0.0: # reload ring above the head
+		var k := 1.0 - reload_cd / reload_time
+		draw_arc(Vector2(0, -52), 9.0, -PI / 2.0, -PI / 2.0 + TAU * k, 24, Color(1, 0.85, 0.2, 0.95), 3.0)
 
 
 # --- throwing ---
+func _start_reload() -> void:
+	if reload_cd > 0.0 or ammo >= mag_size:
+		return
+	reload_cd = reload_time
+	_fire_queued = false
+	_say("*pšššt*", Color(0.85, 0.95, 1))
+
+
 func _throw_can() -> void:
+	ammo -= 1
+	if ammo <= 0:
+		_start_reload.call_deferred() # empty: open the next one right away
 	fire_cd = fire_interval / (1.0 + minf(combo * combo_fire_bonus, combo_fire_bonus_max))
 	var dirs: Array[Vector2] = [aim_dir]
 	if GameState.has_ability("double"):
@@ -300,7 +332,8 @@ var coin_magnet_radius := 70.0
 func _apply_upgrades() -> void:
 	can_damage += 2 * GameState.upgrade_level("limenka")
 	fire_interval *= pow(0.9, GameState.upgrade_level("ruka"))
-	max_hp += 20 * GameState.upgrade_level("stomak")
+	max_hp += 15 * GameState.upgrade_level("stomak")
+	reload_time *= pow(0.85, GameState.upgrade_level("ruka"))
 	heavy_damage += 10 * GameState.upgrade_level("mucanje")
 	heavy_cooldown *= pow(0.85, GameState.upgrade_level("mucanje"))
 	shield_hits += 2 * GameState.upgrade_level("kesa")
@@ -310,6 +343,27 @@ func _apply_upgrades() -> void:
 		var guitar := GuitarScript.new()
 		guitar.setup(self, guitar_level)
 		add_child(guitar)
+	_apply_skin()
+
+
+# Skin from the shop: its own sprite plus a buff and a nerf (GameState.SKINS).
+var knockback_mult := 1.0
+var _skin_tex: Texture2D = null
+
+func _apply_skin() -> void:
+	var data := GameState.skin_data()
+	var mods: Dictionary = data.mods
+	max_hp = maxi(20, max_hp + int(mods.get("hp", 0)))
+	base_speed *= float(mods.get("speed", 1.0))
+	fire_interval *= float(mods.get("fire", 1.0))
+	knockback_mult = float(mods.get("knockback", 1.0))
+	if data.has("texture"):
+		_skin_tex = load(data.texture)
+		player_sprite.texture = _skin_tex
+		player_sprite.region_enabled = true
+		player_sprite.region_rect = data.region
+		player_sprite.scale = Vector2.ONE * float(data.scale)
+		player_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 
 
 # Money multiplier from the combo: x1 below 5 knockouts in a row, then x2, x3 ... up to x5.
@@ -455,7 +509,7 @@ func heal(amount: int) -> void:
 func apply_knockback(force: Vector2) -> void:
 	if _dash_timer > 0.0:
 		return
-	knockback_velocity = force
+	knockback_velocity = force * knockback_mult
 
 
 func apply_slow(factor: float, duration: float) -> void:

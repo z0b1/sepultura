@@ -19,6 +19,7 @@ var _landed := false
 
 
 func _ready() -> void:
+	add_to_group("player_projectiles") # the boss can swat these away
 	body_entered.connect(_on_body_entered)
 
 

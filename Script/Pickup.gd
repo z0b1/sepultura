@@ -1,6 +1,6 @@
 # Pickup.gd
 # Items that drop from knocked-out shoppers.
-#   pivo      -> +25 HP
+#   pivo      -> +12 HP
 #   sestopak  -> next 30 throws send 2 extra cans
 #   kafa      -> faster movement for 7 s
 #   kesa      -> blocks the next 3 hits
@@ -17,7 +17,7 @@ const KINDS := {
 	"pare": {"label": "", "texture": "res://Assets/Images/Entities/novac.png", "color": Color(1, 1, 1), "scale": 0.3},
 }
 # relative drop weights
-const WEIGHTS := {"pivo": 4.0, "sestopak": 2.0, "kafa": 2.0, "kesa": 1.5}
+const WEIGHTS := {"pivo": 1.5, "sestopak": 2.5, "kafa": 2.5, "kesa": 1.5} # pivo (heal) is rarer
 
 @export var kind: String = "pivo"
 @export var lifetime: float = 14.0
@@ -71,7 +71,7 @@ func _on_body_entered(body: Node) -> void:
 	var msg := ""
 	match kind:
 		"pivo":
-			body.heal(25)
+			body.heal(12)
 			msg = "+25 HP"
 		"sestopak":
 			body.add_extra_cans(30)

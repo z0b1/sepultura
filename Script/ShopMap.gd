@@ -113,6 +113,7 @@ var map_rect := Rect2()
 
 # MAXI signs: a big one above the till and small tags on every shelf block
 const SIGN_TEXT := "MAXI"
+const SIGN_FONT := preload("res://Assets/Fonts/Bungee.ttf")
 const SIGN_RED := Color(0.86, 0.09, 0.12)
 const SIGN_YELLOW := Color(1.0, 0.83, 0.1)
 const EXTRA_WALL_ROWS := 2   # wall above the map so the HUD doesn't cover the till sign
@@ -250,7 +251,7 @@ func _build_signs(rows: Array) -> void:
 
 
 func _draw_signs() -> void:
-	var font := ThemeDB.fallback_font
+	var font: Font = SIGN_FONT
 	if _sign_rect.size.x > 0.0:
 		var r := _sign_rect
 		_signs.draw_rect(r.grow(3.0), Color(0.1, 0.1, 0.1))
