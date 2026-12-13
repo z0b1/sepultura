@@ -20,6 +20,7 @@ var _message_tween: Tween
 
 
 func _ready() -> void:
+	_ignore_mouse(self) # clicks must reach the player (throwing), never the HUD
 	boss_box.hide()
 	complete_panel.hide()
 	message_label.modulate.a = 0.0
@@ -87,3 +88,10 @@ func show_level_complete(title: String, was_last: bool, unlock_text: String = ""
 	complete_unlock.visible = unlock_text != ""
 	complete_hint.text = "SPACE: kraj igre" if was_last else "SPACE: sledeći nivo"
 	complete_panel.show()
+
+
+func _ignore_mouse(node: Node) -> void:
+	for child in node.get_children():
+		if child is Control:
+			child.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_ignore_mouse(child)

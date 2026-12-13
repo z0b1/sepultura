@@ -2,8 +2,8 @@
 # The drunk guy, twin-stick style:
 #   WASD          run
 #   mouse         aim
-#   left button   throw cans (hold for rapid fire)
-#   right button  shaken can: flies to the cursor and explodes
+#   left click    throw a can (one per click, no holding)
+#   right click   shaken can: flies to the cursor and explodes
 #   Space/Shift   dash: nothing can hit you, and you knock over whoever is in the way
 #
 # Every knockout builds a combo: the higher it is, the faster you throw. Each one also heals a little.
@@ -28,7 +28,7 @@ signal combo_changed(count: int)
 @export var can_scene: PackedScene = preload("res://Scenes/Projectile_BeerCan.tscn")
 
 @export_group("Throw")
-@export var fire_interval: float = 0.17
+@export var fire_interval: float = 0.12   # minimum time between clicks
 @export var can_speed: float = 760.0
 @export var can_range: float = 620.0
 @export var can_damage: int = 7
@@ -77,6 +77,8 @@ var facing := Vector2.UP
 var aim_dir := Vector2.UP
 var move_velocity := Vector2.ZERO
 var fire_cd := 0.0
+var _fire_queued := false   # a click that came in during the cooldown fires as soon as it ends
+var _heavy_queued := false
 var heavy_cd := 0.0
 var combo := 0
 var combo_timer := 0.0
@@ -121,7 +123,11 @@ func _exit_tree() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not controls_enabled:
 		return
-	if event.is_action_pressed("ability_burp"):
+	if event.is_action_pressed("fire"):
+		_fire_queued = true
+	elif event.is_action_pressed("fire_heavy"):
+		_heavy_queued = heavy_cd <= 0.25 # don't remember clicks made long before it is ready
+	elif event.is_action_pressed("ability_burp"):
 		_try_burp()
 	elif event.is_action_pressed("ability_dash"):
 		_try_dash()
@@ -143,10 +149,15 @@ func _physics_process(delta: float) -> void:
 	if to_mouse.length_squared() > 16.0:
 		aim_dir = to_mouse.normalized()
 	if controls_enabled:
-		if Input.is_action_pressed("fire_heavy") and heavy_cd <= 0.0:
+		if _heavy_queued and heavy_cd <= 0.0:
+			_heavy_queued = false
 			_throw_heavy(to_mouse.length())
-		if Input.is_action_pressed("fire") and fire_cd <= 0.0:
+		if _fire_queued and fire_cd <= 0.0:
+			_fire_queued = false
 			_throw_can()
+	else:
+		_fire_queued = false
+		_heavy_queued = false
 
 	if _dash_timer > 0.0:
 		move_velocity = _dash_dir * dash_speed

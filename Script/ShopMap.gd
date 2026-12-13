@@ -110,6 +110,15 @@ var spawn_points: Array[Vector2] = []
 var player_start := Vector2.ZERO
 var cashier_pos := Vector2.ZERO
 var map_rect := Rect2()
+
+# MAXI signs: a big one above the till and small tags on every shelf block
+const SIGN_TEXT := "MAXI"
+const SIGN_RED := Color(0.86, 0.09, 0.12)
+const SIGN_YELLOW := Color(1.0, 0.83, 0.1)
+const EXTRA_WALL_ROWS := 2   # wall above the map so the HUD doesn't cover the till sign
+var _sign_rect := Rect2()
+var _shelf_tags: Array[Rect2] = []
+var _signs: Node2D
 var _astar := AStarGrid2D.new() # so angry shoppers can run around the shelves
 
 
@@ -191,7 +200,88 @@ func build(layout_id: int) -> void:
 
 	for cell in _order_queue(q_cells, cashier_cell):
 		queue_slots.append(to_global(map_to_local(cell)))
-	map_rect = Rect2(global_position, Vector2(width, rows.size()) * tile_px)
+
+	# extra wall on top, so the camera can scroll a bit higher than the map
+	for y in range(1, EXTRA_WALL_ROWS + 1):
+		for x in width:
+			set_cell(Vector2i(x, -y), 0, tile_coords["wall"])
+	map_rect = Rect2(global_position + Vector2(0, -EXTRA_WALL_ROWS * tile_px), Vector2(width, rows.size() + EXTRA_WALL_ROWS) * tile_px)
+	_build_signs(rows)
+
+
+func _build_signs(rows: Array) -> void:
+	_shelf_tags.clear()
+	_sign_rect = Rect2()
+	var counter_cells: Array[Vector2i] = []
+	for y in rows.size():
+		var row: String = rows[y]
+		var x := 0
+		while x < row.length():
+			if row[x] == "C":
+				counter_cells.append(Vector2i(x, y))
+			# a shelf block starts where an S has no S above it; tag the middle of the run
+			if row[x] == "S" and (y == 0 or x >= String(rows[y - 1]).length() or String(rows[y - 1])[x] != "S"):
+				var start := x
+				while x < row.length() and row[x] == "S" and (y == 0 or String(rows[y - 1])[x] != "S"):
+					x += 1
+				var run := x - start
+				var w := minf(38.0, run * tile_px - 6.0)
+				var cx := (start + run / 2.0) * tile_px
+				_shelf_tags.append(Rect2(cx - w / 2.0, y * tile_px + 2.0, w, 11.0))
+				continue
+			x += 1
+	if not counter_cells.is_empty():
+		var min_x := counter_cells[0].x
+		var max_x := counter_cells[0].x
+		for c in counter_cells:
+			min_x = mini(min_x, c.x)
+			max_x = maxi(max_x, c.x)
+		var cx := (min_x + max_x + 1) / 2.0 * tile_px
+		var w := clampf((max_x - min_x + 1) * tile_px * 0.8, 96.0, 180.0)
+		# on the top wall, above the till
+		_sign_rect = Rect2(cx - w / 2.0, -tile_px + 4.0, w, tile_px * 1.1)
+
+	if _signs == null or not is_instance_valid(_signs):
+		_signs = Node2D.new()
+		_signs.name = "MaxiSigns"
+		add_child(_signs) # no owner: never saved, rebuilt every time
+		_signs.draw.connect(_draw_signs)
+	_signs.queue_redraw()
+
+
+func _draw_signs() -> void:
+	var font := ThemeDB.fallback_font
+	if _sign_rect.size.x > 0.0:
+		var r := _sign_rect
+		_signs.draw_rect(r.grow(3.0), Color(0.1, 0.1, 0.1))
+		_signs.draw_rect(r, SIGN_RED)
+		_signs.draw_rect(Rect2(r.position.x, r.end.y - 6.0, r.size.x, 6.0), SIGN_YELLOW)
+		var size := 26
+		var tw := font.get_string_size(SIGN_TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+		var pos := Vector2(r.get_center().x - tw / 2.0, r.position.y + r.size.y * 0.5 + size * 0.3)
+		_signs.draw_string_outline(font, pos, SIGN_TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 4, Color(0.45, 0, 0))
+		_signs.draw_string(font, pos, SIGN_TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color.WHITE)
+	for r in _shelf_tags:
+		_signs.draw_rect(r, SIGN_RED)
+		_signs.draw_rect(Rect2(r.position.x, r.end.y - 2.0, r.size.x, 2.0), SIGN_YELLOW)
+		var size := 9
+		var tw := font.get_string_size(SIGN_TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+		_signs.draw_string(font, Vector2(r.get_center().x - tw / 2.0, r.position.y + 8.5), SIGN_TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color.WHITE)
+
+
+func is_floor(pos: Vector2) -> bool:
+	var cell := local_to_map(to_local(pos))
+	return _astar.is_in_boundsv(cell) and not _astar.is_point_solid(cell)
+
+
+# A random walkable floor point (global), at least `min_row` rows from the top (below the counter).
+func random_floor_point(min_row: int = 3) -> Vector2:
+	var r := _astar.region
+	for i in 40:
+		var cell := Vector2i(randi_range(r.position.x + 1, r.end.x - 2), randi_range(maxi(min_row, r.position.y + 1), r.end.y - 2))
+		if not _astar.is_point_solid(cell):
+			return to_global(map_to_local(cell))
+	return player_start
 
 
 # Direction to walk from one global position to another, going around shelves.

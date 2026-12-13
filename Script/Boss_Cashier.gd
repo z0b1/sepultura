@@ -1,7 +1,9 @@
 # Boss_Cashier.gd
-# Level 5: the yapping cashier herself, pacing behind her counter.
+# Level 5: the yapping cashier herself. When the fight starts she jumps over the counter
+# and roams the whole store, keeping her distance and throwing while she walks.
 #   Phase 1 (100-66% HP): throws products from the till in a fan
 #   Phase 2 (66-33%):     + barcode-scanner beam (red warning line, then a hit)
+#                         + charges at you (short warning, then a fast run)
 #   Phase 3 (33-0%):      + "BLA BLA" speech bubbles that slow you down, and she calls shoppers in
 extends CharacterBody2D
 
@@ -35,8 +37,17 @@ const PRODUCTS := [
 @export var beam_length: float = 900.0
 @export var bla_interval: float = 2.4
 @export var shopper_call_interval: float = 5.0
-@export var pace_distance: float = 44.0   # how far she walks left/right behind the counter
-@export var pace_speed: float = 1.6
+@export_group("Free roam")
+@export var roam_speed: float = 95.0          # phase 1; faster in later phases
+@export var keep_distance_min: float = 160.0  # she likes to stay this far from you...
+@export var keep_distance_max: float = 340.0  # ...but not further than this
+@export var retarget_time: float = 2.6
+@export var contact_damage: int = 6
+@export var charge_interval: float = 6.0
+@export var charge_windup: float = 0.6
+@export var charge_speed: float = 520.0
+@export var charge_time: float = 0.55
+@export var charge_damage: int = 14
 
 @onready var sprite: Sprite2D = $Sprite
 @onready var bubble: Label = $Bubble
@@ -57,8 +68,16 @@ var _beam_state := 0 # 0 none, 1 warning, 2 firing
 var _beam_dir := Vector2.DOWN
 var _beam_timer := 0.0
 var _dead := false
-var _home_x := 0.0
-var _pace := 0.0
+enum Move { BEHIND_COUNTER, JUMPING, ROAM, WINDUP, CHARGE }
+var _move := Move.BEHIND_COUNTER
+var _roam_target := Vector2.ZERO
+var _retarget := 0.0
+var _charge_cd := 3.0
+var _charge_timer := 0.0
+var _charge_dir := Vector2.ZERO
+var _charge_hit := false
+var _contact_cd := 0.0
+var _knock := Vector2.ZERO
 
 
 func _ready() -> void:
@@ -75,9 +94,39 @@ func set_game_node_reference(node: Node2D) -> void:
 
 
 func start_fight() -> void:
-	_home_x = global_position.x
-	active = true
 	health_changed.emit(current_hp, max_hp)
+	_jump_over_counter()
+
+
+# She hops over the counter (and over the queue) into the store.
+func _jump_over_counter() -> void:
+	_move = Move.JUMPING
+	bubble.text = "SAD ĆEŠ DA VIDIŠ!"
+	var saved_mask := collision_mask
+	collision_mask = 0
+	var start := global_position
+	var land := start + Vector2(0, 5 * 32)
+	var map = _map()
+	if map and map.has_method("is_floor") and not map.is_floor(land):
+		land = map.random_floor_point(5)
+	var t := create_tween()
+	t.tween_method(func(k: float):
+		global_position = start.lerp(land, k) + Vector2(0, -sin(k * PI) * 70.0)
+	, 0.0, 1.0, 0.7).set_trans(Tween.TRANS_SINE)
+	t.tween_callback(func():
+		collision_mask = saved_mask
+		_move = Move.ROAM
+		_retarget = 0.0
+		active = true
+		if is_instance_valid(target_node) and target_node.has_method("_shake"):
+			target_node._shake(8.0)
+	)
+
+
+func _map() -> Node:
+	if game_node_reference and "map" in game_node_reference:
+		return game_node_reference.map
+	return null
 
 
 func _physics_process(delta: float) -> void:
@@ -95,9 +144,7 @@ func _physics_process(delta: float) -> void:
 	if not active or not is_instance_valid(target_node):
 		return
 
-	if _beam_state == 0: # she stands still while scanning
-		_pace += delta * pace_speed * (1.0 + 0.3 * (phase - 1))
-		global_position.x = _home_x + sin(_pace) * pace_distance
+	_update_movement(delta)
 
 	_fan_cd -= delta
 	if _fan_cd <= 0.0:
@@ -118,6 +165,82 @@ func _physics_process(delta: float) -> void:
 			request_shopper.emit()
 
 	queue_redraw()
+
+
+func _update_movement(delta: float) -> void:
+	_contact_cd = maxf(0.0, _contact_cd - delta)
+	var to_player := target_node.global_position - global_position
+	var dist := to_player.length()
+	var desired := Vector2.ZERO
+	match _move:
+		Move.ROAM:
+			if _beam_state == 0: # she stands still while scanning
+				_retarget -= delta
+				if _retarget <= 0.0 or global_position.distance_to(_roam_target) < 12.0:
+					_pick_roam_target()
+				var map = _map()
+				var dir: Vector2 = map.walk_direction(global_position, _roam_target) if map else global_position.direction_to(_roam_target)
+				desired = dir * roam_speed * (1.0 + 0.25 * (phase - 1))
+			if phase >= 2 and _beam_state == 0:
+				_charge_cd -= delta
+				if _charge_cd <= 0.0 and dist < 420.0:
+					_move = Move.WINDUP
+					_charge_timer = charge_windup
+					bubble.text = "S PUTA!"
+		Move.WINDUP:
+			_charge_timer -= delta
+			sprite.position.x = randf_range(-2.0, 2.0) # shaking with rage
+			if _charge_timer <= 0.0:
+				sprite.position.x = 0.0
+				_move = Move.CHARGE
+				_charge_timer = charge_time
+				_charge_dir = to_player.normalized()
+				_charge_hit = false
+		Move.CHARGE:
+			_charge_timer -= delta
+			desired = _charge_dir * charge_speed
+			if not _charge_hit and dist < 36.0:
+				_charge_hit = true
+				_hit_player(charge_damage, 420.0)
+			if _charge_timer <= 0.0 or get_slide_collision_count() > 0:
+				_move = Move.ROAM
+				_charge_cd = charge_interval * (0.75 if phase >= 3 else 1.0)
+				_retarget = 0.0
+
+	# bumping into her hurts a little
+	if _move != Move.CHARGE and dist < 32.0 and _contact_cd <= 0.0:
+		_hit_player(contact_damage, 260.0)
+
+	velocity = desired + _knock
+	_knock = _knock.move_toward(Vector2.ZERO, 900.0 * delta)
+	move_and_slide()
+	if absf(velocity.x) > 5.0:
+		sprite.flip_h = velocity.x < 0.0
+
+
+# Somewhere on the floor that is not too close to you and not too far.
+func _pick_roam_target() -> void:
+	_retarget = retarget_time * randf_range(0.7, 1.3)
+	var map = _map()
+	if map == null:
+		_roam_target = global_position
+		return
+	var best: Vector2 = map.random_floor_point()
+	for i in 12:
+		var p: Vector2 = map.random_floor_point()
+		var d := p.distance_to(target_node.global_position)
+		if d >= keep_distance_min and d <= keep_distance_max:
+			best = p
+			break
+	_roam_target = best
+
+
+func _hit_player(amount: int, push: float) -> void:
+	_contact_cd = 1.0
+	if target_node.has_method("take_damage"):
+		target_node.take_damage(amount)
+	if target_node.has_method("apply_knockback"):
+		target_node.apply_knockback((target_node.global_position - global_position).normalized() * push)
 
 
 func _aim() -> Vector2:
@@ -188,6 +311,9 @@ func _fire_beam() -> void:
 
 
 func _draw() -> void:
+	if _move == Move.WINDUP:
+		draw_string(ThemeDB.fallback_font, Vector2(-6, -44), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Color(1, 0.15, 0.1))
+		draw_line(Vector2.ZERO, (target_node.global_position - global_position).normalized() * 90.0, Color(1, 0.3, 0.1, 0.6), 6.0)
 	if _beam_state == 1:
 		var alpha := 0.35 + 0.35 * sin(Time.get_ticks_msec() / 40.0)
 		draw_line(Vector2.ZERO, _beam_dir * beam_length, Color(1, 0, 0, alpha), 2.0)
@@ -196,8 +322,9 @@ func _draw() -> void:
 		draw_line(Vector2.ZERO, _beam_dir * beam_length, Color(1, 1, 1, 0.9), 4.0)
 
 
-func apply_knockback(_force: Vector2) -> void:
-	pass # she's not going anywhere
+func apply_knockback(force: Vector2) -> void:
+	if _move == Move.ROAM:
+		_knock = force * 0.25 # she's heavy
 
 
 func take_damage(amount: int) -> void:
@@ -214,8 +341,8 @@ func take_damage(amount: int) -> void:
 		phase = new_phase
 		bubble.text = "SAD SI GOTOV!" if phase == 3 else "E, SAD STVARNO!"
 		if game_node_reference and game_node_reference.has_method("spawn_pickup"):
-			game_node_reference.spawn_pickup(global_position + Vector2(-40, 110), "pivo")
-			game_node_reference.spawn_pickup(global_position + Vector2(40, 110), "kesa")
+			game_node_reference.spawn_pickup(global_position + Vector2(-30, 20), "pivo")
+			game_node_reference.spawn_pickup(global_position + Vector2(30, 20), "kesa")
 		_yap_cd = 2.0
 	if current_hp <= 0:
 		_die()
@@ -223,6 +350,8 @@ func take_damage(amount: int) -> void:
 
 func _die() -> void:
 	_dead = true
+	_move = Move.ROAM
+	velocity = Vector2.ZERO
 	_beam_state = 0
 	queue_redraw()
 	bubble.text = "...dobro, izvolite..."

@@ -31,7 +31,12 @@ const ANGRY_LINES := [
 @export var lunge_cooldown: float = 2.2
 @export var score_value: int = 100
 # Each shopper picks one of these at random. Add more enemy sprites here (or in the Inspector).
-@export var looks: Array[Texture2D] = [preload("res://Assets/Images/Enemies/minion.png")]
+@export var looks: Array[Texture2D] = [
+	preload("res://Assets/Images/Enemies/minion.png"),
+	preload("res://Assets/Images/Enemies/mario.png"),
+	preload("res://Assets/Images/Enemies/patrik.png"),
+	preload("res://Assets/Images/Enemies/šrek.png"),
+]
 
 @onready var sprite: Sprite2D = $Sprite
 

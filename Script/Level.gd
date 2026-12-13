@@ -107,7 +107,22 @@ func _ready() -> void:
 	hud.set_level(GameState.current_level, GameState.LEVEL_COUNT, data.level_title)
 	hud.set_item_hint(data.throw_item_name)
 	_update_queue_hud()
-	hud.show_intro(data.intro_text)
+	$HUD/ControlsLabel.text = _controls_text()
+	var intro := data.intro_text
+	var fresh := GameState.ability_for_level(GameState.current_level - 1)
+	if not fresh.is_empty():
+		var key_text: String = (" [" + fresh.key + "]") if fresh.key != "" else ""
+		intro += "\nNOVA MOĆ: %s%s" % [fresh.name, key_text]
+	hud.show_intro(intro)
+
+
+# Bottom-of-screen hint, including the powers unlocked so far.
+func _controls_text() -> String:
+	var t := "WASD: kretanje   MIŠ: nišan   LEVI KLIK: baci   DESNI KLIK: mućkana limenka   SPACE/SHIFT: trk"
+	for a in GameState.ABILITIES:
+		if GameState.has_ability(a.id) and a.key != "":
+			t += "   %s: %s" % [a.key, a.name.to_lower()]
+	return t + "   ESC: pauza"
 
 
 # --- shoppers & queue ---
