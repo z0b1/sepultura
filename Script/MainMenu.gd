@@ -17,6 +17,7 @@ func _ready() -> void:
 	$Center/VBox/StartButton.grab_focus()
 	if not is_victory:
 		_use_logo()
+		_build_endless_button()
 		_build_level_select() # skins are bought in the shop during a run, every run starts as maca
 	_add_time_line()
 
@@ -57,10 +58,15 @@ func _add_time_line() -> void:
 		else:
 			l.text = "VREME: %s (vežba)" % GameState.format_time(GameState.last_run_time)
 	else:
-		if GameState.best_time <= 0.0:
+		var records: Array[String] = []
+		if GameState.best_time > 0.0:
+			records.append("NAJBOLJE VREME  " + GameState.format_time(GameState.best_time))
+		if GameState.best_kills > 0:
+			records.append("BESKONAČNI RED  %d ubijenih, talas %d" % [GameState.best_kills, GameState.best_wave])
+		if records.is_empty():
 			return
 		l.add_theme_font_size_override("font_size", 18)
-		l.text = "NAJBOLJE VREME  " + GameState.format_time(GameState.best_time)
+		l.text = "\n".join(records)
 	var vbox: VBoxContainer = $Center/VBox
 	vbox.add_child(l)
 	vbox.move_child(l, $Center/VBox/Spacer.get_index())
@@ -78,6 +84,26 @@ func _on_menu_button_pressed() -> void:
 	GameState.go_to_menu()
 
 
+# --- endless mode ---
+var _mode_row: HBoxContainer
+
+func _build_endless_button() -> void:
+	var vbox: VBoxContainer = $Center/VBox
+	var btn := Button.new()
+	btn.text = "Beskonačni red"
+	btn.tooltip_text = "Talas za talasom, sa kratkom pauzom za prodavnicu. Koliko njih možeš da oboriš?"
+	btn.custom_minimum_size = Vector2(270, 0)
+	btn.add_theme_font_size_override("font_size", 28)
+	btn.pressed.connect(GameState.start_endless)
+	# shares a row with the level select, four buttons on top of each other don't fit
+	_mode_row = HBoxContainer.new()
+	_mode_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_mode_row.add_theme_constant_override("separation", 12)
+	_mode_row.add_child(btn)
+	vbox.add_child(_mode_row)
+	vbox.move_child(_mode_row, $Center/VBox/QuitButton.get_index())
+
+
 # --- level select ---
 var _level_box: HBoxContainer
 
@@ -85,18 +111,16 @@ func _build_level_select() -> void:
 	var vbox: VBoxContainer = $Center/VBox
 	var open_btn := Button.new()
 	open_btn.text = "Izaberi nivo"
-	open_btn.custom_minimum_size = Vector2(280, 0)
-	open_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	open_btn.custom_minimum_size = Vector2(270, 0)
 	open_btn.add_theme_font_size_override("font_size", 28)
-	vbox.add_child(open_btn)
-	vbox.move_child(open_btn, $Center/VBox/QuitButton.get_index())
+	_mode_row.add_child(open_btn)
 
 	_level_box = HBoxContainer.new()
 	_level_box.alignment = BoxContainer.ALIGNMENT_CENTER
 	_level_box.add_theme_constant_override("separation", 8)
 	_level_box.visible = false
 	vbox.add_child(_level_box)
-	vbox.move_child(_level_box, open_btn.get_index() + 1)
+	vbox.move_child(_level_box, _mode_row.get_index() + 1)
 	for i in range(1, GameState.LEVEL_COUNT + 1):
 		var b := Button.new()
 		var unlocked := i <= GameState.highest_level

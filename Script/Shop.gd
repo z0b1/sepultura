@@ -2,6 +2,8 @@
 # The shop between levels: spend "pare" on permanent upgrades, then go to the next level.
 # The effects are applied in Player_Drunk._apply_upgrades().
 # The "Skinovi" tab sells player skins (GameState.SKINS).
+# The "Dodaci" tab sells accessories to wear, only for looks (GameState.ACCESSORIES).
+# In endless mode you only have GameState.ENDLESS_SHOP_TIME seconds, then the next wave starts by itself.
 # To change names, prices or icons, edit ITEMS below. Icons are placeholders until the shop art arrives.
 extends Control
 
@@ -25,11 +27,16 @@ const ITEMS := [
 var _money_label: Label
 var _cards := {} # id -> {"level": Label, "button": Button}
 var _skin_cards := {} # skin id -> {"button": Button, "panel": PanelContainer}
+var _accessory_cards := {} # accessory id -> {"button": Button, "panel": PanelContainer}
 var _upgrade_grid: GridContainer
 var _skin_row: HBoxContainer
+var _accessory_row: HBoxContainer
 var _tab_buttons: Array = []
 var _difficulty_label: Label
 var _timer_label: Label
+var _time_left := 0.0 # endless mode only
+var _countdown: Label
+var _leaving := false
 
 
 static func price_of(item: Dictionary) -> int:
@@ -81,7 +88,7 @@ func _build_ui() -> void:
 	tabs.add_theme_constant_override("separation", 8)
 	bar.add_child(tabs)
 	var group := ButtonGroup.new()
-	for t in ["Pojačanja", "Skinovi"]:
+	for t in ["Pojačanja", "Skinovi", "Dodaci"]:
 		var tb := Button.new()
 		tb.text = t
 		tb.toggle_mode = true
@@ -131,14 +138,23 @@ func _build_ui() -> void:
 	root.add_child(_skin_row)
 	for sk in GameState.SKINS:
 		_skin_row.add_child(_make_skin_card(sk))
+
+	_accessory_row = HBoxContainer.new()
+	_accessory_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_accessory_row.add_theme_constant_override("separation", 12)
+	root.add_child(_accessory_row)
+	for a in GameState.ACCESSORIES:
+		_accessory_row.add_child(_make_accessory_card(a))
 	_show_tab(0)
 
 	var next := Button.new()
 	next.text = "Kreni na nivo %d/%d  →" % [GameState.current_level, GameState.LEVEL_COUNT]
+	if GameState.endless:
+		next.text = "Kreni na talas %d  →" % GameState.current_level
 	next.custom_minimum_size = Vector2(340, 0)
 	next.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	next.add_theme_font_size_override("font_size", 24)
-	next.pressed.connect(GameState.continue_to_level)
+	next.pressed.connect(_leave)
 	root.add_child(next)
 	next.grab_focus()
 
@@ -148,9 +164,38 @@ func _build_ui() -> void:
 	_timer_label.position = Vector2(20, 22)
 	add_child(_timer_label)
 
+	if GameState.endless:
+		_time_left = GameState.ENDLESS_SHOP_TIME
+		_countdown = _label("", 44, Color.WHITE)
+		_countdown.add_theme_font_override("font", preload("res://Assets/Fonts/Bungee.ttf"))
+		_countdown.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+		_countdown.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		_countdown.offset_right = -24
+		_countdown.offset_top = 18
+		_countdown.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		add_child(_countdown)
 
-func _process(_delta: float) -> void:
+
+func _process(delta: float) -> void:
+	if GameState.endless:
+		_timer_label.text = "UBIJENO %d" % GameState.kills
+		_time_left = maxf(0.0, _time_left - delta)
+		_countdown.text = "%d" % ceili(_time_left)
+		# the last 5 seconds: red and blinking
+		var hurry := _time_left <= 5.0
+		_countdown.add_theme_color_override("font_color", Color(1, 0.25, 0.2) if hurry else Color.WHITE)
+		_countdown.modulate.a = 0.45 if hurry and fmod(_time_left, 0.5) < 0.2 else 1.0
+		if _time_left <= 0.0:
+			_leave()
+		return
 	_timer_label.text = GameState.format_time(GameState.run_time) if GameState.run_active else ""
+
+
+func _leave() -> void:
+	if _leaving:
+		return
+	_leaving = true
+	GameState.continue_to_level()
 
 
 func _make_card(item: Dictionary) -> Control:
@@ -213,6 +258,7 @@ func _show_tab(index: int) -> void:
 	_tab_buttons[index].button_pressed = true
 	_upgrade_grid.visible = index == 0
 	_skin_row.visible = index == 1
+	_accessory_row.visible = index == 2
 
 
 func _card_style(border: Color) -> StyleBoxFlat:
@@ -270,6 +316,41 @@ func _skin_pressed(id: String) -> void:
 	_refresh()
 
 
+func _make_accessory_card(a: Dictionary) -> Control:
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(250, 0)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	panel.add_child(box)
+
+	var atlas := AtlasTexture.new()
+	atlas.atlas = load(a.icon)
+	atlas.region = a.region
+	var icon := TextureRect.new()
+	icon.texture = atlas
+	icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	icon.custom_minimum_size = Vector2(110, 110)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	box.add_child(icon)
+	box.add_child(_label(a.name, 20, Color.WHITE))
+	box.add_child(_label(a.desc, 14, Color(0.75, 0.72, 0.72)))
+	var btn := Button.new()
+	btn.add_theme_font_size_override("font_size", 16)
+	btn.pressed.connect(_accessory_pressed.bind(a.id))
+	box.add_child(btn)
+	_accessory_cards[a.id] = {"button": btn, "panel": panel}
+	return panel
+
+
+func _accessory_pressed(id: String) -> void:
+	if GameState.owns_accessory(id):
+		GameState.toggle_accessory(id)
+	else:
+		GameState.buy_accessory(id)
+	_refresh()
+
+
 func _label(text: String, size: int, color: Color) -> Label:
 	var l := Label.new()
 	l.text = text
@@ -311,3 +392,16 @@ func _refresh() -> void:
 		sc.button.disabled = chosen or (not owned and int(sk.price) > GameState.money)
 		sc.panel.add_theme_stylebox_override("panel",
 			_card_style(Color(1, 0.85, 0.2) if chosen else Color(0.86, 0.09, 0.12)))
+	for a in GameState.ACCESSORIES:
+		var ac: Dictionary = _accessory_cards[a.id]
+		var has_it := GameState.owns_accessory(a.id)
+		var worn := GameState.wears_accessory(a.id)
+		if worn:
+			ac.button.text = "Skini"
+		elif has_it:
+			ac.button.text = "Stavi"
+		else:
+			ac.button.text = "Kupi · %d" % int(a.price)
+		ac.button.disabled = not has_it and int(a.price) > GameState.money
+		ac.panel.add_theme_stylebox_override("panel",
+			_card_style(Color(1, 0.85, 0.2) if worn else Color(0.86, 0.09, 0.12)))

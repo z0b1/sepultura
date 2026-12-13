@@ -8,6 +8,8 @@ const MENU_SCENE := "res://Scenes/MainMenu.tscn"
 const VICTORY_SCENE := "res://Scenes/Victory.tscn"
 const SHOP_SCENE := "res://Scenes/Shop.tscn"
 const SAVE_PATH := "user://sepultura_save.cfg"
+const EndlessWaves := preload("res://Script/EndlessWaves.gd")
+const ENDLESS_SHOP_TIME := 20.0 # seconds in the shop between two waves
 const UI_THEME := "res://Assets/UI/sepultura_theme.tres" # fonts, buttons, panels (Script/Tools/build_theme.gd)
 
 # One new ability for every level you clear.
@@ -37,6 +39,17 @@ const SKINS := [
 		"mods": {"hp": -15, "speed": 1.2, "fire": 0.85}},
 ]
 
+# Accessories, bought in the "Dodaci" tab of the shop. Only for looks, and you can wear all of them at once.
+# "region" crops the picture to the drawn part. Where they sit on the character: Script/Accessories.gd
+const ACCESSORIES := [
+	{"id": "masnica", "name": "Mašnica", "desc": "Za svečane kupovine", "price": 10,
+		"icon": "res://Assets/Images/Entities/masnica.png", "region": Rect2(29, 36, 17, 13)},
+	{"id": "naocare", "name": "Naočare", "desc": "Niko ne vidi da si pijan", "price": 15,
+		"icon": "res://Assets/Images/Entities/naocare.png", "region": Rect2(40, 29, 24, 5)},
+	{"id": "kruna", "name": "Kruna", "desc": "Kralj reda na kasi", "price": 25,
+		"icon": "res://Assets/Images/Entities/kruna.png", "region": Rect2(20, 52, 26, 16)},
+]
+
 # Extra key bindings, added here too in case project.godot gets overwritten by the editor.
 const EXTRA_ACTIONS := {
 	"ability_burp": KEY_E,
@@ -51,6 +64,8 @@ var upgrades: Dictionary = {}   # shop upgrade id -> how many times bought
 var highest_level: int = 1      # for level select
 var owned_skins: Array = ["maca"] # skins bought this run (every run starts with only maca)
 var skin: String = "maca"         # the one you play as
+var owned_accessories: Array = []  # accessories bought this run
+var worn_accessories: Array = []   # the ones you have on
 var run_seed: int = randi()      # decides the random shops of this run (see map_seed)
 var _level_start_money := 0     # money you had when the level started (lost on retry)
 var run_abilities: Array = []   # powers earned this run by clearing levels (every run starts with none)
@@ -64,6 +79,13 @@ var run_official := false       # started with "Kreni" from level 1 (level selec
 var best_time := 0.0            # best official run, 0 = none yet
 var last_run_time := 0.0
 var last_run_record := false
+
+# endless mode ("Beskonačni red"): current_level is the wave number, the score is knockouts
+var endless := false
+var kills := 0                  # this run
+var best_kills := 0             # high score
+var best_wave := 0              # the wave you reached in the high score run
+var kills_record := false       # this run has beaten the old high score
 var music: Node # Music.gd, lives under GameState so it keeps playing between scenes
 
 
@@ -132,11 +154,15 @@ func ability_for_level(level: int) -> Dictionary:
 
 
 func get_level_data() -> LevelData:
-	var path := "res://Levels/level_%d.tres" % current_level
-	var data := load(path) as LevelData
-	if data == null:
-		push_error("GameState: ne mogu da ucitam " + path)
-		data = LevelData.new()
+	var data: LevelData
+	if endless:
+		data = EndlessWaves.make(current_level)
+	else:
+		var path := "res://Levels/level_%d.tres" % current_level
+		data = load(path) as LevelData
+		if data == null:
+			push_error("GameState: ne mogu da ucitam " + path)
+			data = LevelData.new()
 	# dynamic difficulty: a scaled copy, the .tres files stay as they are
 	data = data.duplicate()
 	data.shopper_hp = roundi(data.shopper_hp * enemy_hp_mult())
@@ -240,18 +266,23 @@ func map_seed() -> int:
 
 
 func is_last_level() -> bool:
-	return current_level >= LEVEL_COUNT
+	return not endless and current_level >= LEVEL_COUNT
 
 
-# Every run starts from zero: no money, upgrades, skins or powers (unlocked levels stay).
+# Every run starts from zero: no money, upgrades, skins, accessories or powers (unlocked levels stay).
 func _reset_run() -> void:
 	money = 0
 	upgrades = {}
 	owned_skins = ["maca"]
 	skin = "maca"
+	owned_accessories = []
+	worn_accessories = []
 	run_abilities = []
 	form = 0.0
 	run_seed = randi()
+	endless = false
+	kills = 0
+	kills_record = false
 
 
 func start_game() -> void:
@@ -272,6 +303,41 @@ func start_level(level: int) -> void:
 	run_active = true
 	run_official = false # practice: the timer runs but it can't set a record
 	_change_scene(LEVEL_SCENE)
+
+
+# Endless mode: wave after wave until they throw you out. Also starts from zero.
+func start_endless() -> void:
+	current_level = 1
+	_reset_run()
+	endless = true
+	run_time = 0.0
+	run_active = true
+	run_official = false # no speedrun record here
+	save_game()
+	_change_scene(LEVEL_SCENE)
+
+
+# One more knockout in endless mode. Returns true at the moment the old high score falls.
+func add_kill() -> bool:
+	kills += 1
+	if kills <= best_kills:
+		return false
+	var just_now := not kills_record and best_kills > 0
+	best_kills = kills
+	best_wave = current_level
+	kills_record = true
+	return just_now
+
+
+# The music and look for this level (endless waves go around levels 1-5).
+func level_theme() -> int:
+	return EndlessWaves.theme(current_level) if endless else current_level
+
+
+# Closing the game in the middle of an endless run still keeps the high score.
+func _exit_tree() -> void:
+	if endless:
+		save_game()
 
 
 # Called by the Level when it starts.
@@ -296,7 +362,8 @@ func next_level() -> void:
 		if not earned.is_empty() and not run_abilities.has(earned.id):
 			run_abilities.append(earned.id)
 		current_level += 1
-		highest_level = maxi(highest_level, current_level)
+		if not endless:
+			highest_level = maxi(highest_level, current_level)
 		save_game()
 		_change_scene(SHOP_SCENE)
 
@@ -307,6 +374,9 @@ func continue_to_level() -> void:
 
 
 func restart_level() -> void:
+	if endless: # one life: back to wave 1
+		start_endless()
+		return
 	money = _level_start_money # coins picked up in the failed attempt are lost
 	form = clampf(form - 0.12, FORM_MIN, FORM_MAX) # you died: ease off a little
 	_change_scene(LEVEL_SCENE)
@@ -369,6 +439,36 @@ func select_skin(id: String) -> void:
 		save_game()
 
 
+# --- accessories ---
+func owns_accessory(id: String) -> bool:
+	return owned_accessories.has(id)
+
+
+func wears_accessory(id: String) -> bool:
+	return worn_accessories.has(id)
+
+
+# A new accessory goes on right away.
+func buy_accessory(id: String) -> bool:
+	for a in ACCESSORIES:
+		if a.id == id and not owns_accessory(id) and spend_money(int(a.price)):
+			owned_accessories.append(id)
+			worn_accessories.append(id)
+			save_game()
+			return true
+	return false
+
+
+func toggle_accessory(id: String) -> void:
+	if not owns_accessory(id):
+		return
+	if wears_accessory(id):
+		worn_accessories.erase(id)
+	else:
+		worn_accessories.append(id)
+	save_game()
+
+
 # --- save file ---
 func save_game() -> void:
 	var cfg := ConfigFile.new()
@@ -377,7 +477,11 @@ func save_game() -> void:
 	cfg.set_value("progress", "upgrades", upgrades)
 	cfg.set_value("progress", "owned_skins", owned_skins)
 	cfg.set_value("progress", "skin", skin)
+	cfg.set_value("progress", "owned_accessories", owned_accessories)
+	cfg.set_value("progress", "worn_accessories", worn_accessories)
 	cfg.set_value("progress", "best_time", best_time)
+	cfg.set_value("progress", "best_kills", best_kills)
+	cfg.set_value("progress", "best_wave", best_wave)
 	cfg.save(SAVE_PATH)
 
 
@@ -390,7 +494,11 @@ func load_game() -> void:
 	upgrades = cfg.get_value("progress", "upgrades", {})
 	owned_skins = cfg.get_value("progress", "owned_skins", ["maca"])
 	skin = str(cfg.get_value("progress", "skin", "maca"))
+	owned_accessories = cfg.get_value("progress", "owned_accessories", [])
+	worn_accessories = cfg.get_value("progress", "worn_accessories", [])
 	best_time = float(cfg.get_value("progress", "best_time", 0.0))
+	best_kills = int(cfg.get_value("progress", "best_kills", 0))
+	best_wave = int(cfg.get_value("progress", "best_wave", 0))
 	if not owns_skin(skin):
 		skin = "maca"
 

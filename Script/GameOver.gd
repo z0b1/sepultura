@@ -4,6 +4,9 @@ extends CanvasLayer
 
 func _ready() -> void:
 	$ButtonsContainer/RestartButton.grab_focus()
+	if GameState.endless:
+		$SubLabel.text = "Ubijeno: %d   ·   talas %d   ·   " % [GameState.kills, GameState.current_level]
+		$SubLabel.text += "NOVI REKORD!" if GameState.kills_record else "rekord: %d" % GameState.best_kills
 
 
 func _on_restart_button_pressed() -> void:

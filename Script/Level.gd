@@ -2,6 +2,7 @@
 # Runs one level (it replaces the kit's Game.gd). It reads its settings from GameState.get_level_data().
 # Goal for levels 1-4: knock out everyone in the queue, then walk up to the till to buy your beer.
 # Level 5: beat the cashier.
+# Endless mode runs here too: every wave is one level made by EndlessWaves.gd.
 extends Node2D
 
 const PLAYER_SCENE := preload("res://Scenes/Player_Drunk.tscn")
@@ -14,6 +15,7 @@ const SFX := {
 	"hit": preload("res://Assets/Audio/bullet_hit_#1-1769801799396.mp3"),
 	"explosion": preload("res://Assets/Audio/barrel_explosion_#4-1769801128854.mp3"),
 }
+const EndlessWaves := preload("res://Script/EndlessWaves.gd")
 const PickupScript := preload("res://Script/Pickup.gd")
 
 @export_range(0.0, 1.0) var coin_chance: float = 0.7   # chance a knocked-out shopper drops pare
@@ -52,7 +54,7 @@ var _sfx := {}
 func _ready() -> void:
 	add_to_group("game_root")
 	data = GameState.get_level_data()
-	GameState.music.play_level(GameState.current_level)
+	GameState.music.play_level(GameState.level_theme())
 	GameState.on_level_started()
 	map.build_level(data, GameState.map_seed())
 	for key in SFX:
@@ -79,6 +81,8 @@ func _ready() -> void:
 		boss = BOSS_SCENE.instantiate()
 		boss.max_hp = data.boss_hp # already scaled by GameState (dynamic difficulty)
 		var dmg_mult := GameState.enemy_damage_mult()
+		if GameState.endless:
+			dmg_mult *= EndlessWaves.damage_mult(GameState.current_level - 4) # the first one hits as in level 5
 		boss.item_damage = roundi(boss.item_damage * dmg_mult)
 		boss.beam_damage = roundi(boss.beam_damage * dmg_mult)
 		boss.contact_damage = roundi(boss.contact_damage * dmg_mult)
@@ -121,12 +125,21 @@ func _ready() -> void:
 	if not data.is_boss and randf() < vip_chance:
 		get_tree().create_timer(randf_range(18.0, 40.0), false).timeout.connect(_spawn_vip)
 
-	hud.set_level(GameState.current_level, GameState.LEVEL_COUNT, data.level_title)
+	if GameState.endless:
+		hud.set_wave(GameState.current_level, data.level_title)
+	else:
+		hud.set_level(GameState.current_level, GameState.LEVEL_COUNT, data.level_title)
 	hud.set_item_hint(data.throw_item_name)
 	hud.set_item_icon(data.throw_item_texture)
 	_update_queue_hud()
 	hud.set_controls_text(_controls_text())
 	var intro := data.intro_text
+	if GameState.endless:
+		intro = "TALAS %d" % GameState.current_level
+		if data.is_boss:
+			intro += "\nKASIRKA!"
+		elif GameState.current_level == 1:
+			intro += "\nObori ih što više. Nema kraja, imaš jedan život."
 	var fresh := GameState.ability_for_level(GameState.current_level - 1)
 	if not fresh.is_empty() and GameState.has_ability(fresh.id):
 		var key_text: String = (" [" + fresh.key + "]") if fresh.key != "" else ""
@@ -149,6 +162,8 @@ func _controls_text() -> String:
 func _make_shopper(chaser: bool) -> Node:
 	var s := SHOPPER_SCENE.instantiate()
 	s.setup(data, chaser)
+	if GameState.endless:
+		s.melee_damage = roundi(s.melee_damage * EndlessWaves.damage_mult(GameState.current_level))
 	s.set_target(player)
 	s.set_game_node_reference(self)
 	s.died.connect(_on_shopper_died)
@@ -204,6 +219,8 @@ func _spawn_reinforcement() -> void:
 	if level_done or map.spawn_points.is_empty():
 		return
 	if not data.is_boss:
+		if GameState.endless and _alive_shoppers() >= EndlessWaves.MAX_ALIVE:
+			return # the timer tries again
 		if reinforcements_spawned >= data.reinforcement_max:
 			if _reinforce_timer:
 				_reinforce_timer.stop()
@@ -211,6 +228,10 @@ func _spawn_reinforcement() -> void:
 		reinforcements_spawned += 1
 	elif _alive_shoppers() >= 3:
 		return
+	elif GameState.endless:
+		if reinforcements_spawned >= data.reinforcement_max:
+			return
+		reinforcements_spawned += 1
 	# half of them cut into the line, the other half (and everyone in the boss fight) come straight for you
 	var rusher := data.is_boss or randf() < 0.5
 	var s := _make_shopper(rusher)
@@ -293,15 +314,17 @@ func _on_queue_cleared() -> void:
 
 func _on_checkout_entered(body: Node) -> void:
 	if body == player and queue_cleared and not level_done:
-		_complete_level("Kupio si pivo!")
+		_complete_level("Talas %d gotov!" % GameState.current_level if GameState.endless else "Kupio si pivo!")
 
 
 func _on_boss_defeated() -> void:
+	_count_kill()
 	for e in get_tree().get_nodes_in_group("enemies"):
 		if e.has_method("get_angry") and e.is_alive():
 			e.take_damage(9999)
 	hud.show_boss_bar(false)
-	get_tree().create_timer(1.5).timeout.connect(func(): _complete_level("Konačno... PIVO!"))
+	get_tree().create_timer(1.5).timeout.connect(func():
+		_complete_level("Kasirka je pala!" if GameState.endless else "Konačno... PIVO!"))
 
 
 func _complete_level(text: String) -> void:
@@ -321,7 +344,9 @@ func _complete_level(text: String) -> void:
 	var before := GameState.difficulty_name()
 	GameState.on_level_cleared(float(player.current_hp) / float(player.max_hp))
 	var stats := "Nivo za %s   ·   ukupno %s" % [GameState.format_time(GameState.level_time), GameState.format_time(GameState.run_time)]
-	if not GameState.is_last_level() and GameState.difficulty_name() != before:
+	if GameState.endless:
+		stats = "Ubijeno: %d   ·   rekord: %d" % [GameState.kills, GameState.best_kills]
+	elif not GameState.is_last_level() and GameState.difficulty_name() != before:
 		stats += "\nIgraš dobro, sledeći nivo: %s" % GameState.difficulty_name() if GameState.form > 0.0 \
 			else "\nSledeći nivo malo lakši"
 	hud.show_level_complete(text, GameState.is_last_level(), unlock_text, stats)
@@ -359,8 +384,15 @@ func _unhandled_input(event: InputEvent) -> void:
 # --- helpers used by shoppers/boss (same names as the kit's Game.gd where possible) ---
 func notify_enemy_destroyed(points: int) -> void:
 	score += points
+	_count_kill()
 	if is_instance_valid(player):
 		player.on_kill()
+
+
+# Endless mode score. Cans still in the air after you are thrown out don't count.
+func _count_kill() -> void:
+	if GameState.endless and not level_done and GameState.add_kill():
+		hud.flash_message("NOVI REKORD!", 1.6)
 
 
 func play_sfx(key: String) -> void:
@@ -390,6 +422,8 @@ func _on_player_died() -> void:
 	if level_done:
 		return
 	level_done = true
+	if GameState.endless:
+		GameState.save_game() # high score
 	if _reinforce_timer:
 		_reinforce_timer.stop()
 	get_tree().create_timer(0.8).timeout.connect(func():

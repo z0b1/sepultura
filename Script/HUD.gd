@@ -2,7 +2,7 @@
 # The in-level HUD, built in code (Level.tscn only has the HUD CanvasLayer with this script).
 #   top left:     card with your character, HP bar, level name, how many are left in the queue, what they throw
 #   top center:   boss bar (level 5)
-#   top right:    combo counter with its timer and money multiplier
+#   top right:    speedrun timer (endless mode: knockouts and the record), combo counter with its timer and money multiplier
 #   bottom left:  power slots (dash, shaken can, burp, rakija) with cooldowns, plus chips for active buffs
 #   bottom right: money
 #   center:       message banner, level-complete card
@@ -66,6 +66,11 @@ func set_health(current: int, maximum: int) -> void:
 
 func set_level(index: int, count: int, title: String) -> void:
 	_level_num.text = "NIVO %d/%d" % [index, count]
+	_level_title.text = title
+
+
+func set_wave(wave: int, title: String) -> void:
+	_level_num.text = "TALAS %d" % wave
 	_level_title.text = title
 
 
@@ -164,6 +169,8 @@ func show_level_complete(title: String, was_last: bool, unlock_text: String = ""
 	_complete_unlock.text = unlock_text
 	_complete_unlock.visible = unlock_text != ""
 	_complete_hint.text = "kraj igre" if was_last else "u prodavnicu"
+	if GameState.endless:
+		_complete_hint.text += " (%d sekundi)" % int(GameState.ENDLESS_SHOP_TIME)
 	_complete.show()
 	await get_tree().process_frame
 	_complete_card.pivot_offset = _complete_card.size / 2.0
@@ -172,8 +179,13 @@ func show_level_complete(title: String, was_last: bool, unlock_text: String = ""
 
 
 func _process(_delta: float) -> void:
-	_timer_label.text = GameState.format_time(GameState.run_time)
-	_timer_sub.text = ("nivo " if GameState.run_official else "VEŽBA · nivo ") + GameState.format_time(GameState.level_time)
+	if GameState.endless: # knockouts matter here, not the time
+		_timer_label.text = "UBIJENO %d" % GameState.kills
+		_timer_label.add_theme_color_override("font_color", YELLOW if GameState.kills_record else Color(0.75, 0.92, 1))
+		_timer_sub.text = "NOVI REKORD!" if GameState.kills_record else "rekord %d" % GameState.best_kills
+	else:
+		_timer_label.text = GameState.format_time(GameState.run_time)
+		_timer_sub.text = ("nivo " if GameState.run_official else "VEŽBA · nivo ") + GameState.format_time(GameState.level_time)
 	if is_instance_valid(_player):
 		_abilities.queue_redraw()
 		if _combo_box.visible:

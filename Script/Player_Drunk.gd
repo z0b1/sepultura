@@ -66,6 +66,7 @@ signal combo_changed(count: int)
 
 # Maca sprites (side view, so we swap textures by direction instead of rotating)
 const GuitarScript := preload("res://Script/Guitar.gd")
+const AccessoriesScript := preload("res://Script/Accessories.gd")
 const TEX_LEFT := preload("res://Assets/Images/Player/maca1.png")
 const TEX_RIGHT := preload("res://Assets/Images/Player/maca2.png")
 const TEX_BACK := preload("res://Assets/Images/Player/maca3.png")
@@ -212,6 +213,7 @@ func _update_sprite(moving: bool) -> void:
 		player_sprite.texture = TEX_BACK
 	else:
 		player_sprite.texture = TEX_FRONT_BEER
+	_update_accessories()
 
 	if moving:
 		body_pivot.rotation = sin(_time * 18.0) * 0.12                     # waddle
@@ -219,6 +221,18 @@ func _update_sprite(moving: bool) -> void:
 	else:
 		body_pivot.rotation = sin(_time * 1.8) * 0.05                      # drunk sway
 		body_pivot.position = Vector2(sin(_time * 2.3) * 1.5, 0)
+
+
+func _update_accessories() -> void:
+	if _skin_tex:
+		_accessories.set_look(GameState.skin, player_sprite.region_rect.get_center(), player_sprite.flip_h)
+		return
+	var look := "maca_front"
+	match player_sprite.texture:
+		TEX_LEFT: look = "maca_left"
+		TEX_RIGHT: look = "maca_right"
+		TEX_BACK: look = "maca_back"
+	_accessories.set_look(look, player_sprite.texture.get_size() / 2.0, false)
 
 
 func _tick_timers(delta: float) -> void:
@@ -349,6 +363,7 @@ func _apply_upgrades() -> void:
 # Skin from the shop: its own sprite plus a buff and a nerf (GameState.SKINS).
 var knockback_mult := 1.0
 var _skin_tex: Texture2D = null
+var _accessories: Node2D # bow, glasses, crown from the shop
 
 func _apply_skin() -> void:
 	var data := GameState.skin_data()
@@ -364,6 +379,9 @@ func _apply_skin() -> void:
 		player_sprite.region_rect = data.region
 		player_sprite.scale = Vector2.ONE * float(data.scale)
 		player_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_accessories = AccessoriesScript.new()
+	player_sprite.add_child(_accessories)
+	_update_accessories()
 
 
 # Money multiplier from the combo: x1 below 5 knockouts in a row, then x2, x3 ... up to x5.
