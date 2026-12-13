@@ -1,5 +1,5 @@
 # ShopMap.gd
-# Builds the shop floor from an ASCII layout at runtime.
+# Builds the shop floor from an ASCII layout at runtime: a random one (LevelGenerator.gd) or a hand-made one.
 #
 # Legend:
 #   #  wall               S  shelf (blocks you and cans)
@@ -17,6 +17,10 @@
 class_name ShopMap
 extends TileMapLayer
 
+const LevelGenerator := preload("res://Script/LevelGenerator.gd")
+
+# Hand-made maps. The levels use random ones (LevelGenerator.gd); these are for levels with
+# random_map turned off, and the fallback if the generator finds nothing.
 const LAYOUTS := {
 	1: [
 		"##############################",
@@ -94,6 +98,17 @@ const SOLID_COUNTER := ["counter"]             # physics layer 6: blocks walking
 		preview_layout_id = value
 		if Engine.is_editor_hint() and is_inside_tree():
 			_editor_preview()
+@export var preview_seed: int = 0:   # anything but 0 previews a random map instead
+	set(value):
+		preview_seed = value
+		if Engine.is_editor_hint() and is_inside_tree():
+			_editor_preview()
+@export_enum("aisles", "columns", "islands", "mixed", "arena") var preview_style: String = "aisles":
+	set(value):
+		preview_style = value
+		if Engine.is_editor_hint() and is_inside_tree():
+			_editor_preview()
+@export var floor_color := Color(0.86, 0.85, 0.80)
 @export var atlas_texture: Texture2D
 @export var tile_px: int = 32
 @export var tile_coords := {
@@ -143,7 +158,13 @@ func _notification(what: int) -> void:
 
 # Editor only: draw the layout plus markers for the player, the queue order, the cashier and spawn points.
 func _editor_preview() -> void:
-	build(preview_layout_id)
+	var rows := []
+	if preview_seed != 0:
+		rows = LevelGenerator.generate(preview_seed, Vector2i(32, 21), preview_style, 0.16, 16, 3)
+	if rows.is_empty():
+		build(preview_layout_id)
+	else:
+		build_rows(rows)
 	if _markers == null or not is_instance_valid(_markers):
 		_markers = Node2D.new()
 		_markers.z_index = 10
@@ -169,7 +190,25 @@ func build(layout_id: int) -> void:
 	if not LAYOUTS.has(layout_id):
 		push_error("ShopMap: no layout %d, using 1" % layout_id)
 		layout_id = 1
-	var rows: Array = LAYOUTS[layout_id]
+	build_rows(LAYOUTS[layout_id])
+
+
+# The map for a level: a random one from `map_seed`, or the level's hand-made layout.
+func build_level(data: LevelData, map_seed: int) -> void:
+	floor_color = data.floor_color
+	if data.random_map:
+		var entrances := 4 if data.is_boss else clampi(1 + data.reinforcement_max / 4, 2, 4)
+		# a few spare places in line for the people who cut in
+		var slots := data.queue_length + (0 if data.is_boss else 5)
+		var rows := LevelGenerator.generate(map_seed, data.map_size, data.map_style, data.shelf_density, slots, entrances)
+		if not rows.is_empty():
+			build_rows(rows)
+			return
+		push_warning("ShopMap: no random map for seed %d, using layout %d" % [map_seed, data.layout_id])
+	build(data.layout_id)
+
+
+func build_rows(rows: Array) -> void:
 	tile_set = _make_tileset()
 	clear()
 	queue_slots.clear()
@@ -371,13 +410,13 @@ func _make_placeholder_texture() -> Texture2D:
 	rng.seed = 1234
 
 	# 0 floor: light tiles with grout lines
-	_rect(img, Rect2i(0, 0, t, t), Color(0.86, 0.85, 0.80))
-	_rect(img, Rect2i(0, 0, t, 1), Color(0.74, 0.73, 0.68))
-	_rect(img, Rect2i(0, 0, 1, t), Color(0.74, 0.73, 0.68))
+	_rect(img, Rect2i(0, 0, t, t), floor_color)
+	_rect(img, Rect2i(0, 0, t, 1), floor_color.darkened(0.14))
+	_rect(img, Rect2i(0, 0, 1, t), floor_color.darkened(0.14))
 	# 1 queue: floor + yellow stand-here marking
-	_rect(img, Rect2i(t, 0, t, t), Color(0.86, 0.85, 0.80))
-	_rect(img, Rect2i(t, 0, t, 1), Color(0.74, 0.73, 0.68))
-	_rect(img, Rect2i(t, 0, 1, t), Color(0.74, 0.73, 0.68))
+	_rect(img, Rect2i(t, 0, t, t), floor_color)
+	_rect(img, Rect2i(t, 0, t, 1), floor_color.darkened(0.14))
+	_rect(img, Rect2i(t, 0, 1, t), floor_color.darkened(0.14))
 	_rect(img, Rect2i(t + 6, t / 2 - 2, t - 12, 4), Color(0.95, 0.78, 0.15))
 	# 2 wall
 	_rect(img, Rect2i(t * 2, 0, t, t), Color(0.24, 0.26, 0.31))

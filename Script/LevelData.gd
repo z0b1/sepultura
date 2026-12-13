@@ -28,6 +28,11 @@ extends Resource
 @export var reinforcement_max: int = 0
 
 @export_group("Map")
-@export var layout_id: int = 1
+@export var random_map: bool = true          # nova prodavnica za svaku partiju; iskljuceno = rucna mapa layout_id
+@export var map_size := Vector2i(30, 20)     # u plocicama, najmanje 26 x 18
+@export_enum("aisles", "columns", "islands", "mixed", "arena") var map_style: String = "aisles"
+@export_range(0.0, 0.25) var shelf_density: float = 0.15  # koliki deo poda su police
+@export var floor_color := Color(0.86, 0.85, 0.80)
+@export var layout_id: int = 1               # rucna mapa iz ShopMap.LAYOUTS
 @export var is_boss: bool = false
 @export var boss_hp: int = 400

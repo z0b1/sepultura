@@ -54,7 +54,7 @@ func _ready() -> void:
 	data = GameState.get_level_data()
 	GameState.music.play_level(GameState.current_level)
 	GameState.on_level_started()
-	map.build(data.layout_id)
+	map.build_level(data, GameState.map_seed())
 	for key in SFX:
 		var audio := AudioStreamPlayer.new()
 		audio.stream = SFX[key]

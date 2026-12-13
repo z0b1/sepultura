@@ -51,6 +51,7 @@ var upgrades: Dictionary = {}   # shop upgrade id -> how many times bought
 var highest_level: int = 1      # for level select
 var owned_skins: Array = ["maca"] # skins bought this run (every run starts with only maca)
 var skin: String = "maca"         # the one you play as
+var run_seed: int = randi()      # decides the random shops of this run (see map_seed)
 var _level_start_money := 0     # money you had when the level started (lost on retry)
 var run_abilities: Array = []   # powers earned this run by clearing levels (every run starts with none)
 var form: float = 0.0           # how well you have been playing this run (dynamic difficulty), -0.3 .. 0.6
@@ -233,6 +234,11 @@ func on_level_cleared(hp_fraction: float) -> void:
 	form = clampf(form + change, FORM_MIN, FORM_MAX)
 
 
+# Every run gets new shops, but retrying a level after dying gives you the same one again.
+func map_seed() -> int:
+	return hash([run_seed, current_level])
+
+
 func is_last_level() -> bool:
 	return current_level >= LEVEL_COUNT
 
@@ -245,6 +251,7 @@ func _reset_run() -> void:
 	skin = "maca"
 	run_abilities = []
 	form = 0.0
+	run_seed = randi()
 
 
 func start_game() -> void:
